@@ -8,6 +8,12 @@
     "android": {
       "package": "com.sslrproperties.app",
       "versionCode": 1
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "b706419c-7808-4c99-9d4f-5d735d3c308e"
+      }
+    },
+    "owner": "satyanarayanabikumallas-team"
   }
 }
