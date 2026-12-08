@@ -9,7 +9,7 @@ const ACCENT = "#C99A45";
 
 // Replace these sample contact details before publishing.
 const CONTACT_PHONE = "919704385122"; // SSLR Properties WhatsApp/call number
-const CONTACT_EMAIL = "your-email@example.com"; // Replace with business email
+const CONTACT_EMAIL = "satyakdc@gmail.com"; // Replace with business email
 
 export default function App() {
   const [name, setName] = useState("");
