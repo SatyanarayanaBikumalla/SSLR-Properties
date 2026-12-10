@@ -59,3 +59,16 @@ For Google Play publication, use the production profile:
 `npx eas-cli build --platform android --profile production`
 
 Never share your Expo password or Android signing credentials in chat.
+
+
+## Updated navigation and pages
+- Bottom navigation: HOME, PROPERTY, SERVICES, PACKERS & MOVERS, INTERIORS. Payments has been removed.
+- Suprabatham Apartments is listed under PROPERTY > Apartments, with its project details and gallery.
+- Category pages and service information pages are included as a front-end starter.
+- This version does not yet include the requested online database, admin authentication, live property submission, provider booking, payment processing or cloud storage. These require backend setup and security rules before production.
+
+
+## Branding and property status labels
+- Added the SSLR Properties logo asset to the app header and Expo app icon.
+- Added visual status labels: FOR SALE (green), ON HOLD (amber), COMPLETED (blue).
+- Suprabatham is currently shown as STATUS TO CONFIRM; its real listing status has not been assumed. Admin should confirm the correct status before publishing.
