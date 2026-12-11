@@ -7,7 +7,12 @@
     "userInterfaceStyle": "light",
     "android": {
       "package": "com.sslrproperties.app",
-      "versionCode": 1
+      "versionCode": 2,
+      "icon": "./assets/sslr-app-icon.png",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/sslr-adaptive-foreground.png",
+        "backgroundColor": "#FFFFFF"
+      }
     },
     "extra": {
       "eas": {
@@ -15,6 +20,6 @@
       }
     },
     "owner": "satyanarayanabikumallas-team",
-    "icon": "./assets/sslr-logo.png"
+    "icon": "./assets/sslr-app-icon.png"
   }
 }

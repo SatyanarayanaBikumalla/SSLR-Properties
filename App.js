@@ -59,8 +59,8 @@ function App() {
 
   const Header = () => (
     <View style={styles.header}>
-      <Text style={styles.brand}>SSLR PROPERTIES</Text>
-      <Text style={styles.tagline}>మీ కలల ఇంటి కోసం... మా విశ్వసనీయ సేవ</Text>
+      <Image source={require("./assets/sslr-logo.png")} style={styles.headerLogo} resizeMode="contain" />
+      <Text style={styles.tagline}>Build Dreams.. Live Better...</Text>
     </View>
   );
 
@@ -97,7 +97,7 @@ function App() {
       <View style={styles.hero}>
         <Text style={styles.eyebrow}>WELCOME TO SSLR PROPERTIES</Text>
         <Text style={styles.heroTitle}>Find a place to call your own.</Text>
-        <Text style={styles.heroSub}>మీకు నచ్చిన ఇల్లు, స్థలం లేదా అపార్ట్‌మెంట్‌ను వెతకండి.</Text>
+        <Text style={styles.heroSub}>Search for a home, plot or apartment that suits your needs.</Text>
         <TouchableOpacity style={styles.searchBox} onPress={() => setTab("PROPERTY")}>
           <Text style={styles.searchHint}>⌕  Search by location, property or budget</Text>
         </TouchableOpacity>
@@ -253,9 +253,9 @@ function App() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#F7F5F0" },
-  header: { backgroundColor: BRAND, paddingTop: 13, paddingBottom: 12, paddingHorizontal: 18 },
-  brand: { color: "#FFFFFF", fontSize: 19, fontWeight: "900", letterSpacing: 2 },
-  tagline: { color: "#D9D7C9", marginTop: 4, fontSize: 10 },
+  header: { backgroundColor: BRAND, paddingTop: 7, paddingBottom: 9, paddingHorizontal: 18, alignItems: "center" },
+  headerLogo: { width: 174, height: 76, backgroundColor: "#FFFFFF", borderRadius: 8 },
+  tagline: { color: "#F0E6CF", marginTop: 5, fontSize: 10, fontWeight: "700", textAlign: "center" },
   main: { flex: 1 },
   page: { padding: 17, paddingBottom: 25 },
   hero: { backgroundColor: "#1D5145", marginHorizontal: -17, marginTop: -17, padding: 23, paddingVertical: 28 },
