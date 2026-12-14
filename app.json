@@ -20,6 +20,9 @@
       }
     },
     "owner": "satyanarayanabikumallas-team",
-    "icon": "./assets/sslr-app-icon.png"
+    "icon": "./assets/sslr-app-icon.png",
+    "plugins": [
+      "expo-status-bar"
+    ]
   }
 }
