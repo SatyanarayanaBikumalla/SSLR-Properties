@@ -50,10 +50,12 @@ export async function submitProperty(property) {
   if (error) throw error;
   return data;
 }
-export async function searchPublishedProperties({ category, location, maxPrice } = {}) {
+export async function searchPublishedProperties({ category, location, maxPrice, listingStatus } = {}) {
   let query = requireSupabase().from('properties').select('*').eq('approval_status', 'approved').eq('is_active', true);
   if (category) query = query.eq('category', category);
-  if (location) query = query.ilike('location_text', `%${location}%`);
+  if (listingStatus) query = query.eq('listing_status', listingStatus);
+  const text = (location || '').replace(/[,()%*]/g, ' ').trim();
+  if (text) query = query.or(`location_text.ilike.%${text}%,title.ilike.%${text}%`);
   if (maxPrice) query = query.lte('price', maxPrice);
   const { data, error } = await query.order('created_at', { ascending: false });
   if (error) throw error;
