@@ -1,5 +1,12 @@
 import { requireSupabase } from '../lib/supabase';
 
+// Returns the signed-in user's id, or throws if nobody is signed in.
+async function currentUserId() {
+  const { data: { user } } = await requireSupabase().auth.getUser();
+  if (!user) throw new Error('Please sign in first.');
+  return user.id;
+}
+
 // Authentication
 export async function registerUser({ email, password, fullName, phone }) {
   const db = requireSupabase();
@@ -37,7 +44,9 @@ export async function saveLanguagePreference(language) {
 
 // Property listings: new listings are submitted as pending; Admin must approve.
 export async function submitProperty(property) {
-  const { data, error } = await requireSupabase().from('properties').insert({ ...property, status: 'pending_approval' }).select().single();
+  // owner_id is required by the schema and by RLS. approval_status defaults to 'pending'.
+  const ownerId = await currentUserId();
+  const { data, error } = await requireSupabase().from('properties').insert({ ...property, owner_id: ownerId }).select().single();
   if (error) throw error;
   return data;
 }
@@ -58,7 +67,9 @@ export async function updateMyProperty(propertyId, changes) {
 
 // Enquiries and follow-up status. Customer creates; Admin/assigned staff update workflow.
 export async function createEnquiry({ propertyId, message }) {
-  const { data, error } = await requireSupabase().from('enquiries').insert({ property_id: propertyId, message }).select().single();
+  // customer_id is NOT NULL with no default in the schema, so it must be sent.
+  const customerId = await currentUserId();
+  const { data, error } = await requireSupabase().from('enquiries').insert({ property_id: propertyId, customer_id: customerId, message }).select().single();
   if (error) throw error;
   return data;
 }
@@ -70,9 +81,11 @@ export async function updateEnquiryStatus(enquiryId, status, note = '') {
 
 // Exact coordinates are only readable after Admin shares the location request.
 export async function requestExactLocation(propertyId, message = '') {
-  const { data, error } = await requireSupabase().from('location_requests').insert({ property_id: propertyId, message }).select('id,property_id,status,created_at').single();
+  // No .select() here: customers may only read 'shared' rows, so reading back a new
+  // 'pending' row would fail the RLS check even though the insert itself is allowed.
+  const { error } = await requireSupabase().from('location_requests').insert({ property_id: propertyId, message });
   if (error) throw error;
-  return data;
+  return { property_id: propertyId, status: 'pending' };
 }
 export async function getMySharedLocations() {
   const { data, error } = await requireSupabase().from('location_requests').select('id,property_id,status,shared_at,exact_latitude,exact_longitude,properties(title,location_text)').eq('status', 'shared').order('shared_at', { ascending: false });

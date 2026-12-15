@@ -226,18 +226,20 @@ function App() {
     { id: "INTERIORS", label: "INTERIORS", icon: "▦" },
   ];
 
+  // Pages are called as plain functions (not <Page />) because they are defined inside App.
+  // Using JSX here would remount the page on every keystroke and close the keyboard.
   let page;
-  if (tab === "HOME") page = <HomePage />;
-  else if (tab === "PROPERTY") page = <PropertyPage />;
-  else if (tab === "SUPRABATHAM") page = <SuprabathamPage />;
-  else if (tab === "SERVICES") page = <ServicePage kind="SERVICES" />;
-  else if (tab === "PACKERS") page = <ServicePage kind="PACKERS" />;
-  else page = <ServicePage kind="INTERIORS" />;
+  if (tab === "HOME") page = HomePage();
+  else if (tab === "PROPERTY") page = PropertyPage();
+  else if (tab === "SUPRABATHAM") page = SuprabathamPage();
+  else if (tab === "SERVICES") page = ServicePage({ kind: "SERVICES" });
+  else if (tab === "PACKERS") page = ServicePage({ kind: "PACKERS" });
+  else page = ServicePage({ kind: "INTERIORS" });
 
   return (
     <View style={styles.screen}>
       <StatusBar barStyle="light-content" backgroundColor={BRAND} />
-      <Header />
+      {Header()}
       <View style={styles.main}>{page}</View>
       <View style={styles.bottomNav}>
         {navItems.map((item) => (
@@ -250,6 +252,8 @@ function App() {
     </View>
   );
 }
+
+export default App;
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#F7F5F0" },
