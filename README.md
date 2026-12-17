@@ -123,3 +123,12 @@ Download the APK from the completed Expo build page. Uninstall the older app bef
 ## 10. Current limitations
 
 The backend SQL and service functions are a starting implementation, not a finished audited production system. The current visible `App.js` has not yet been replaced with complete Login, Registration, Provider Portal, Admin Dashboard, language picker, map request inbox, enquiry CRM, service tracking, comparison, EMI, analytics, subscription and support screens. These screens must be implemented and connected to the modules above. Map display requires a map provider/API key or opening Google Maps links. Push/SMS/WhatsApp notifications require separate provider configuration and may incur charges.
+
+## Update: open registration and listing approval
+
+1. In the Supabase SQL Editor, run `supabase/002_listing_approval.sql` (after `schema.sql`).
+2. In Supabase, go to **Authentication → Sign In / Providers → Email** and turn off **Confirm email**. This stops the confirmation mail. Addresses are then not verified.
+3. Accounts created earlier and still unconfirmed can be confirmed with:
+   `update auth.users set email_confirmed_at = now() where email_confirmed_at is null;`
+4. Make your account Admin (section 3, step 5), then sign out and in. An **ADMIN** tab appears for approving and rejecting listings.
+5. EAS builds do not read your local `.env`. Set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` as EAS environment variables for the `preview` environment.

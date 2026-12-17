@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator, Alert, Image, Linking, Platform, ScrollView, Share, StatusBar, StyleSheet,
   Text, TextInput, TouchableOpacity, View
@@ -6,8 +6,10 @@ import {
 import { isSupabaseConfigured } from "./src/lib/supabase";
 import {
   registerUser, loginUser, logoutUser, getMyProfile, searchPublishedProperties,
-  submitProperty, createEnquiry, requestExactLocation
+  submitProperty, createEnquiry, requestExactLocation, searchWords
 } from "./src/services/sslrApi";
+import AdminPage from "./src/screens/AdminPage";
+import MyListings from "./src/screens/MyListings";
 
 const BRAND = "#123B32";
 const ACCENT = "#C99A45";
@@ -25,6 +27,9 @@ const DB_CATS = {
   "Independent Houses": "independent_house", Plots: "plot", Apartments: "apartment", Commercial: "commercial",
   Villas: "villa", "Under Construction": "under_construction", "Completed Apartments": "completed_apartment",
 };
+// The "Apartments" filter also covers under-construction and completed apartments.
+const searchCategories = (name) => name === "All" ? undefined
+  : name === "Apartments" ? ["apartment", "under_construction", "completed_apartment"] : [DB_CATS[name]];
 const money = (n) => (n ? "₹" + Number(n).toLocaleString("en-IN") : "Price on request");
 
 function App() {
@@ -45,6 +50,9 @@ function App() {
   const [form, setForm] = useState(emptyForm);
   const setA = (k, v) => setAuth((a) => ({ ...a, [k]: v }));
   const setF = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const [busy, setBusy] = useState(false);
+  const latestSearch = useRef(0);
+  const isAdmin = profile?.role === "admin";
   const fail = (e) => Alert.alert("Error", (e && e.message) || "Something went wrong. Please try again.");
 
   useEffect(() => { if (isSupabaseConfigured) getMyProfile().then(setProfile).catch(() => {}); }, []);
@@ -52,14 +60,23 @@ function App() {
 
   const runSearch = async () => {
     if (!isSupabaseConfigured) { setResults([]); return; }
+    const id = ++latestSearch.current;
     setLoading(true);
     try {
-      setResults(await searchPublishedProperties({
-        category: DB_CATS[category], location: search.trim() || undefined, maxPrice: Number(maxPrice) || undefined,
+      const data = await searchPublishedProperties({
+        categories: searchCategories(category), location: search, maxPrice: Number(maxPrice.replace(/\D/g, "")) || undefined,
         listingStatus: mode === "Buy" ? "for_sale" : mode === "Rent" ? "for_rent" : undefined,
-      }));
-    } catch (e) { fail(e); setResults([]); } finally { setLoading(false); }
+      });
+      if (id === latestSearch.current) setResults(data);
+    } catch (e) {
+      if (id === latestSearch.current) { setResults([]); fail(e); }
+    } finally {
+      if (id === latestSearch.current) setLoading(false);
+    }
   };
+
+  // A search from Home looks across everything, not the filters left over from last time.
+  const searchFromHome = () => { setCategory("All"); setMode("Any"); setMaxPrice(""); setTab("PROPERTY"); };
 
   const needLogin = () => { Alert.alert("Sign in required", "Please sign in or register first."); setTab("ACCOUNT"); };
   const enquire = (p) => {
@@ -73,27 +90,38 @@ function App() {
       .then(() => Alert.alert("Request sent", "The exact location is shared after admin review.")).catch(fail);
   };
   const doAuth = async () => {
-    if (!auth.email.trim() || !auth.password) return Alert.alert("Details required", "Enter email and password.");
+    const email = auth.email.trim();
+    if (!email || !auth.password) return Alert.alert("Details required", "Enter email and password.");
+    if (isRegister && (!auth.fullName.trim() || !auth.phone.trim())) return Alert.alert("Details required", "Enter your name and mobile number.");
+    if (isRegister && auth.password.length < 6) return Alert.alert("Weak password", "Use at least 6 characters.");
+    setBusy(true);
     try {
-      if (isRegister) await registerUser({ email: auth.email.trim(), password: auth.password, fullName: auth.fullName, phone: auth.phone });
-      else await loginUser({ email: auth.email.trim(), password: auth.password });
+      if (isRegister) {
+        const data = await registerUser({ email, password: auth.password, fullName: auth.fullName.trim(), phone: auth.phone.trim() });
+        // No session means "Confirm email" is still switched on in Supabase.
+        if (!data.session) { setIsRegister(false); return Alert.alert("Check your email", "Confirm your email address, then sign in."); }
+      } else await loginUser({ email, password: auth.password });
       setProfile(await getMyProfile());
       setAuth({ email: "", password: "", fullName: "", phone: "" });
       setTab("HOME");
-    } catch (e) { fail(isRegister ? { message: (e && e.message) + "\nIf email confirmation is on, confirm your email and then sign in." } : e); }
+    } catch (e) { fail(e); } finally { setBusy(false); }
   };
-  const doLogout = () => logoutUser().then(() => setProfile(null)).catch(fail);
+  const doLogout = () => logoutUser().then(() => { setProfile(null); setTab("ACCOUNT"); }).catch(fail);
   const submitListing = async () => {
     if (!form.title.trim() || !form.location.trim()) return Alert.alert("Details required", "Title and location are required.");
+    const number = (v) => Number(v.replace(/[,\s₹]/g, "")) || null;
+    if ([form.price, form.area, form.beds].some((v) => v.trim() && number(v) === null)) return Alert.alert("Check numbers", "Price, area and bedrooms must be numbers only, for example 4500000.");
+    setBusy(true);
     try {
       await submitProperty({
         title: form.title.trim(), description: form.description.trim() || null, category: DB_CATS[form.category],
-        listing_status: form.mode === "Rent" ? "for_rent" : "for_sale", price: Number(form.price) || null,
-        area_sqft: Number(form.area) || null, bedrooms: Number(form.beds) || null, location_text: form.location.trim(),
+        listing_status: form.mode === "Rent" ? "for_rent" : "for_sale", price: number(form.price),
+        area_sqft: number(form.area), bedrooms: number(form.beds), location_text: form.location.trim(),
       });
       setForm(emptyForm);
-      Alert.alert("Submitted", "Your listing was sent for admin approval and will appear once approved.");
-    } catch (e) { fail(e); }
+      setTab("ACCOUNT");
+      Alert.alert("Submitted", "Your listing was sent for admin approval. You can follow its status under My listings.");
+    } catch (e) { fail(e); } finally { setBusy(false); }
   };
 
   const projectText =
@@ -165,14 +193,14 @@ function App() {
   );
 
   const HomePage = () => (
-    <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
+    <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
       <View style={styles.hero}>
         <Text style={styles.eyebrow}>WELCOME TO SSLR PROPERTIES</Text>
         <Text style={styles.heroTitle}>Find a place to call your own.</Text>
         <Text style={styles.heroSub}>Search for a home, plot or apartment that suits your needs.</Text>
         <View style={styles.searchRow}>
-          <TextInput style={[styles.input, styles.searchInput]} placeholder="Location or property name" value={search} onChangeText={setSearch} returnKeyType="search" onSubmitEditing={() => setTab("PROPERTY")} />
-          <TouchableOpacity style={styles.searchBtn} onPress={() => setTab("PROPERTY")}><Text style={styles.searchBtnText}>SEARCH</Text></TouchableOpacity>
+          <TextInput style={[styles.input, styles.searchInput]} placeholder="Location or property name" value={search} onChangeText={setSearch} returnKeyType="search" onSubmitEditing={searchFromHome} />
+          <TouchableOpacity style={styles.searchBtn} onPress={searchFromHome}><Text style={styles.searchBtnText}>SEARCH</Text></TouchableOpacity>
         </View>
       </View>
       <TouchableOpacity style={styles.outlineButton} onPress={() => setTab("ADD")}><Text style={styles.outlineButtonText}>＋  POST YOUR PROPERTY</Text></TouchableOpacity>
@@ -220,7 +248,7 @@ function App() {
 
   const PropertyPage = () => {
     const showDemo = ["All", "Apartments"].includes(category) && mode !== "Rent" &&
-      (!search.trim() || "suprabatham apartments surya vamshi colony hayath nagar".includes(search.toLowerCase()));
+      !maxPrice.trim() && searchWords(search).every((w) => "suprabatham apartments surya vamshi colony hayath nagar".includes(w));
     const list = results || [];
     return (
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -333,7 +361,6 @@ function App() {
   const AddPage = () => {
     if (!isSupabaseConfigured) return Gate("Listings not configured", "The Supabase keys are missing in this build. Add them in EAS environment variables and rebuild.");
     if (!profile) return Gate("Sign in to post a property", "Create an account or sign in to submit your listing.", "SIGN IN / REGISTER", () => setTab("ACCOUNT"));
-    if (!["provider", "admin"].includes(profile.role)) return Gate("Owner / agent access needed", "Your account is a customer account. SSLR Properties enables listing access after a quick check.", "ASK ON WHATSAPP", () => Linking.openURL("https://wa.me/" + CONTACT_PHONE + "?text=" + encodeURIComponent("Please enable property listing access for my account: " + (profile.email || ""))));
     return (
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
         <SectionTitle label="NEW LISTING" title="Post your property" />
@@ -345,7 +372,7 @@ function App() {
         <TextInput style={styles.input} placeholder="Area (sq. ft.)" keyboardType="numeric" value={form.area} onChangeText={(v) => setF("area", v)} />
         <TextInput style={styles.input} placeholder="Bedrooms" keyboardType="numeric" value={form.beds} onChangeText={(v) => setF("beds", v)} />
         <TextInput style={[styles.input, styles.messageInput]} placeholder="Description (optional)" value={form.description} onChangeText={(v) => setF("description", v)} multiline />
-        <TouchableOpacity style={styles.primaryButton} onPress={submitListing}><Text style={styles.primaryButtonText}>SUBMIT FOR APPROVAL</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.primaryButton} disabled={busy} onPress={submitListing}><Text style={styles.primaryButtonText}>{busy ? "PLEASE WAIT…" : "SUBMIT FOR APPROVAL"}</Text></TouchableOpacity>
         <Text style={styles.disclaimerMini}>New listings are published only after SSLR admin approval.</Text>
       </ScrollView>
     );
@@ -359,6 +386,7 @@ function App() {
           <Text style={styles.body}>{profile.full_name || profile.email || "Signed in"}</Text>
           <Text style={styles.muted}>Role: {profile.role}</Text>
           <TouchableOpacity style={styles.outlineButton} onPress={doLogout}><Text style={styles.outlineButtonText}>SIGN OUT</Text></TouchableOpacity>
+          <MyListings />
         </View>
       ) : (
         <View>
@@ -366,7 +394,7 @@ function App() {
           {isRegister ? <TextInput style={styles.input} placeholder="Mobile number" keyboardType="phone-pad" value={auth.phone} onChangeText={(v) => setA("phone", v)} /> : null}
           <TextInput style={styles.input} placeholder="Email" autoCapitalize="none" keyboardType="email-address" value={auth.email} onChangeText={(v) => setA("email", v)} />
           <TextInput style={styles.input} placeholder="Password" secureTextEntry value={auth.password} onChangeText={(v) => setA("password", v)} />
-          <TouchableOpacity style={styles.primaryButton} onPress={doAuth}><Text style={styles.primaryButtonText}>{isRegister ? "REGISTER" : "SIGN IN"}</Text></TouchableOpacity>
+          <TouchableOpacity style={styles.primaryButton} disabled={busy} onPress={doAuth}><Text style={styles.primaryButtonText}>{busy ? "PLEASE WAIT…" : isRegister ? "REGISTER" : "SIGN IN"}</Text></TouchableOpacity>
           <TouchableOpacity onPress={() => setIsRegister(!isRegister)}><Text style={styles.backLink}>{isRegister ? "Already have an account? Sign in" : "New here? Create an account"}</Text></TouchableOpacity>
         </View>
       )}
@@ -379,6 +407,7 @@ function App() {
     { id: "ADD", label: "ADD", icon: "＋" },
     { id: "SERVICES", label: "SERVICES", icon: "◇" },
     { id: "ACCOUNT", label: "ACCOUNT", icon: "☺" },
+    ...(isAdmin ? [{ id: "ADMIN", label: "ADMIN", icon: "✓" }] : []),
   ];
 
   // Pages are called as plain functions (not <Page />) because they are defined inside App.
@@ -387,6 +416,7 @@ function App() {
   if (tab === "HOME") page = HomePage();
   else if (tab === "PROPERTY") page = PropertyPage();
   else if (tab === "ADD") page = AddPage();
+  else if (tab === "ADMIN") page = isAdmin ? <AdminPage /> : AccountPage();
   else if (tab === "ACCOUNT") page = AccountPage();
   else if (tab === "SUPRABATHAM") page = SuprabathamPage();
   else if (tab === "SERVICES") page = ServicePage({ kind: "SERVICES" });

@@ -50,16 +50,47 @@ export async function submitProperty(property) {
   if (error) throw error;
   return data;
 }
-export async function searchPublishedProperties({ category, location, maxPrice, listingStatus } = {}) {
+export async function searchPublishedProperties({ categories, location, maxPrice, listingStatus } = {}) {
   let query = requireSupabase().from('properties').select('*').eq('approval_status', 'approved').eq('is_active', true);
-  if (category) query = query.eq('category', category);
+  if (categories) query = query.in('category', categories);
   if (listingStatus) query = query.eq('listing_status', listingStatus);
-  const text = (location || '').replace(/[,()%*]/g, ' ').trim();
-  if (text) query = query.or(`location_text.ilike.%${text}%,title.ilike.%${text}%`);
+  // Every word must appear in the title, location or description, in any order.
+  for (const word of searchWords(location)) {
+    query = query.or(['title', 'location_text', 'description'].map((c) => `${c}.ilike."%${word}%"`).join(','));
+  }
   if (maxPrice) query = query.lte('price', maxPrice);
   const { data, error } = await query.order('created_at', { ascending: false });
   if (error) throw error;
   return data;
+}
+export function searchWords(text) {
+  return (text || '').toLowerCase().replace(/[,()%*_"\\]/g, ' ').split(/\s+/).filter(Boolean).slice(0, 6);
+}
+export async function getMyProperties() {
+  const ownerId = await currentUserId();
+  const { data, error } = await requireSupabase().from('properties').select('*').eq('owner_id', ownerId).order('created_at', { ascending: false });
+  if (error) throw error;
+  return data;
+}
+
+// Admin review. Row Level Security rejects these changes from anyone who is not an Admin.
+export async function getPropertiesForReview(status) {
+  const { data, error } = await requireSupabase().from('properties')
+    .select('*, owner:profiles!properties_owner_id_fkey(full_name, phone)')
+    .eq('approval_status', status).order('created_at', { ascending: false });
+  if (error) throw error;
+  return data;
+}
+export async function reviewProperty(propertyId, status, reason = '') {
+  const adminId = await currentUserId();
+  const approved = status === 'approved';
+  const { error } = await requireSupabase().from('properties').update({
+    approval_status: status,
+    rejection_reason: approved ? null : reason.trim() || null,
+    verified_at: approved ? new Date().toISOString() : null,
+    verified_by: approved ? adminId : null,
+  }).eq('id', propertyId).select('id').single();
+  if (error) throw error;
 }
 export async function updateMyProperty(propertyId, changes) {
   const { data, error } = await requireSupabase().from('properties').update(changes).eq('id', propertyId).select().single();
