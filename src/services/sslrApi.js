@@ -149,3 +149,83 @@ export async function setFavorite(propertyId, isFavorite) {
     if (error) throw error;
   }
 }
+
+// Owner number requests. The database fills in the requester's and owner's numbers.
+export const isValidPhone = (phone) => /^\+?\d{10,13}$/.test(String(phone || '').replace(/[\s-]/g, ''));
+
+export async function updateMyPhone(phone) {
+  const id = await currentUserId();
+  const { error } = await requireSupabase().from('profiles').update({ phone }).eq('id', id);
+  if (error) throw error;
+}
+export async function requestOwnerNumber(propertyId) {
+  const { error } = await requireSupabase().from('owner_contact_requests').insert({ property_id: propertyId });
+  // 23505: this user has already asked about this property.
+  if (error && error.code !== '23505') throw error;
+}
+export async function getMyContactRequests() {
+  // Filter by user so an Admin does not see everyone's requests here.
+  const customerId = await currentUserId();
+  const { data, error } = await requireSupabase().from('owner_contact_requests')
+    .select('*, property:properties(title, location_text)')
+    .eq('customer_id', customerId).order('created_at', { ascending: false });
+  if (error) throw error;
+  return data;
+}
+export async function getContactRequestsForReview(status) {
+  const { data, error } = await requireSupabase().from('owner_contact_requests')
+    .select('*, property:properties(title, location_text, owner:profiles!properties_owner_id_fkey(full_name, phone))')
+    .eq('status', status).order('created_at', { ascending: false });
+  if (error) throw error;
+  return data;
+}
+export async function reviewContactRequest(requestId, status, ownerPhone) {
+  const changes = ownerPhone ? { status, owner_phone: ownerPhone } : { status };
+  const { error } = await requireSupabase().from('owner_contact_requests')
+    .update(changes).eq('id', requestId).select('id').single();
+  if (error) throw error;
+}
+export async function countPendingContactRequests() {
+  const counts = await Promise.all(['owner_contact_requests', 'location_requests'].map(async (table) => {
+    const { count, error } = await requireSupabase().from(table)
+      .select('id', { count: 'exact', head: true }).eq('status', 'pending');
+    if (error) throw error;
+    return count || 0;
+  }));
+  return counts[0] + counts[1];
+}
+
+// Location requests and enquiries: customer status and Admin follow-up.
+export async function getMyLocationRequests() {
+  const customerId = await currentUserId();
+  const { data, error } = await requireSupabase().from('location_requests')
+    .select('*, property:properties(title)').eq('customer_id', customerId).order('created_at', { ascending: false });
+  if (error) throw error;
+  return data;
+}
+export async function getLocationRequestsForReview(status) {
+  const { data, error } = await requireSupabase().from('location_requests')
+    .select('*, property:properties(title, location_text), customer:profiles!location_requests_customer_id_fkey(full_name, phone)')
+    .eq('status', status).order('created_at', { ascending: false });
+  if (error) throw error;
+  return data;
+}
+export async function reviewLocationRequest(id, status, coords) {
+  const { error } = await requireSupabase().from('location_requests')
+    .update({ status, exact_latitude: coords?.lat ?? null, exact_longitude: coords?.lng ?? null })
+    .eq('id', id).select('id').single();
+  if (error) throw error;
+}
+// Row Level Security returns all enquiries to Admin; customerOnly limits to the signed-in user's own.
+export async function getEnquiries({ customerOnly } = {}) {
+  let query = requireSupabase().from('enquiries')
+    .select('*, property:properties(title), customer:profiles!enquiries_customer_id_fkey(full_name, phone), events:enquiry_events(status, created_at)')
+    .order('created_at', { ascending: false });
+  if (customerOnly) query = query.eq('customer_id', await currentUserId());
+  const { data, error } = await query;
+  if (error) throw error;
+  return data.map((e) => ({
+    ...e,
+    status: [...(e.events || [])].sort((a, b) => b.created_at.localeCompare(a.created_at))[0]?.status || 'new',
+  }));
+}

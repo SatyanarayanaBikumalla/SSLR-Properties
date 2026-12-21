@@ -1,0 +1,30 @@
+import React, { useEffect, useState } from "react";
+import { ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { getAdminPropertyContacts } from "../services/propertyImages";
+import { label, open } from "./shared";
+import styles from "./listingStyles";
+
+export default function AdminProperties() {
+  const [items, setItems] = useState(null);
+  const [query, setQuery] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => { getAdminPropertyContacts().then(setItems).catch((e) => setError(e.message)); }, []);
+  const q = query.trim().toLowerCase();
+  const list = (items || []).filter((p) => [p.title, p.location_text, p.owner_name, p.owner_phone].join(" ").toLowerCase().includes(q));
+  return (
+    <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+      <Text style={styles.heading}>All properties</Text>
+      <TextInput style={styles.input} placeholder="Search property, place, owner or number" value={query} onChangeText={setQuery} />
+      {error ? <Text style={styles.reason}>{error}</Text> : null}
+      {list.map((p) => (
+        <View key={p.id} style={styles.card}>
+          <Text style={styles.status}>{label(p.approval_status)}</Text>
+          <Text style={styles.title}>{p.title}</Text>
+          <Text style={styles.muted}>{p.location_text}</Text>
+          <TouchableOpacity onPress={() => open(`tel:${p.owner_phone}`)}><Text style={styles.facts}>{p.owner_name}  •  {p.owner_phone || "No number"}</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => open(`mailto:${p.owner_email}`)}><Text style={styles.facts}>{p.owner_email}</Text></TouchableOpacity>
+        </View>
+      ))}
+    </ScrollView>
+  );
+}

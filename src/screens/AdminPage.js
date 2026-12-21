@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Alert, RefreshControl, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { getPropertiesForReview, reviewProperty } from "../services/sslrApi";
+import Chips from "../components/Chips";
+import PropertyPhotos from "../components/PropertyPhotos";
 import styles, { listingFacts } from "./listingStyles";
 
 const STATUSES = ["pending", "approved", "rejected"];
@@ -44,16 +46,11 @@ export default function AdminPage() {
     <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled"
       refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}>
       <Text style={styles.heading}>Property approvals</Text>
-      <View style={styles.row}>
-        {STATUSES.map((s) => (
-          <TouchableOpacity key={s} style={[styles.chip, status === s && styles.chipActive]} onPress={() => setStatus(s)}>
-            <Text style={[styles.chipText, status === s && styles.chipTextActive]}>{s.toUpperCase()}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+      <Chips options={STATUSES} value={status} onPick={setStatus} />
       {!loading && !items.length ? <Text style={styles.muted}>No {status} listings.</Text> : null}
       {items.map((p) => (
         <View key={p.id} style={styles.card}>
+          <PropertyPhotos propertyId={p.id} />
           <Text style={styles.title}>{p.title}</Text>
           <Text style={styles.muted}>{p.location_text}</Text>
           <Text style={styles.facts}>{listingFacts(p)}</Text>

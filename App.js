@@ -6,13 +6,22 @@ import {
 import { isSupabaseConfigured } from "./src/lib/supabase";
 import {
   registerUser, loginUser, logoutUser, getMyProfile, searchPublishedProperties,
-  submitProperty, createEnquiry, requestExactLocation, searchWords
+  submitProperty, createEnquiry, requestExactLocation, searchWords,
+  requestOwnerNumber, getMyContactRequests, countPendingContactRequests, updateMyPhone, isValidPhone,
+  getMyLocationRequests
 } from "./src/services/sslrApi";
-import AdminPage from "./src/screens/AdminPage";
+import AdminDashboard from "./src/screens/AdminDashboard";
+import styles from "./src/styles/appStyles";
+import { BRAND, ACCENT } from "./src/styles/theme";
+import PropertyPhotos from "./src/components/PropertyPhotos";
+import PhotoPicker from "./src/components/PhotoPicker";
+import PropertyDetails from "./src/components/PropertyDetails";
+import { uploadPropertyImages } from "./src/services/propertyImages";
 import MyListings from "./src/screens/MyListings";
+import MyContactRequests from "./src/screens/MyContactRequests";
+import MyActivity from "./src/screens/MyActivity";
+import { mapUrl, open } from "./src/screens/shared";
 
-const BRAND = "#123B32";
-const ACCENT = "#C99A45";
 const CONTACT_PHONE = "919704385122";
 const CONTACT_EMAIL = "satyakdc@gmail.com";
 
@@ -30,6 +39,12 @@ const DB_CATS = {
 // The "Apartments" filter also covers under-construction and completed apartments.
 const searchCategories = (name) => name === "All" ? undefined
   : name === "Apartments" ? ["apartment", "under_construction", "completed_apartment"] : [DB_CATS[name]];
+// Accepts "5000000", "50,00,000", "50 lakh" or "1.5 crore".
+const parseBudget = (text) => {
+  const t = text.toLowerCase().replace(/[,₹\s]|rs\.?/g, "");
+  const unit = /\d(cr|crores?)$/.test(t) ? 1e7 : /\d(l|lac|lacs|lakh|lakhs)$/.test(t) ? 1e5 : 1;
+  return Math.round(parseFloat(t) * unit) || undefined;
+};
 const money = (n) => (n ? "₹" + Number(n).toLocaleString("en-IN") : "Price on request");
 
 function App() {
@@ -52,19 +67,36 @@ function App() {
   const setF = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const [busy, setBusy] = useState(false);
   const latestSearch = useRef(0);
+  const [contactRequests, setContactRequests] = useState([]);
+  const [pendingRequests, setPendingRequests] = useState(0);
+  const [newPhone, setNewPhone] = useState("");
+  const [photos, setPhotos] = useState([]);
+  const [selected, setSelected] = useState(null);
+  useEffect(() => { setSelected(null); }, [tab]);
+  const [locationRequests, setLocationRequests] = useState([]);
   const isAdmin = profile?.role === "admin";
   const fail = (e) => Alert.alert("Error", (e && e.message) || "Something went wrong. Please try again.");
 
   useEffect(() => { if (isSupabaseConfigured) getMyProfile().then(setProfile).catch(() => {}); }, []);
   useEffect(() => { if (tab === "PROPERTY") runSearch(); }, [tab, category, mode]);
+  // Re-read the profile on Account, so a newly granted Admin role appears without signing out.
+  useEffect(() => { if (tab === "ACCOUNT" && profile) getMyProfile().then(setProfile).catch(() => {}); }, [tab]);
+  useEffect(() => { if (tab === "PROPERTY" && profile) loadContactRequests(); }, [tab, profile?.id]);
+  const loadContactRequests = () => {
+    getMyContactRequests().then(setContactRequests).catch(() => {});
+    getMyLocationRequests().then(setLocationRequests).catch(() => {});
+  };
+  const loadPending = () => countPendingContactRequests().then(setPendingRequests).catch(() => {});
+  useEffect(() => { if (isAdmin) loadPending(); }, [tab, isAdmin]);
 
   const runSearch = async () => {
     if (!isSupabaseConfigured) { setResults([]); return; }
     const id = ++latestSearch.current;
     setLoading(true);
+    if (profile) loadContactRequests();
     try {
       const data = await searchPublishedProperties({
-        categories: searchCategories(category), location: search, maxPrice: Number(maxPrice.replace(/\D/g, "")) || undefined,
+        categories: searchCategories(category), location: search, maxPrice: parseBudget(maxPrice),
         listingStatus: mode === "Buy" ? "for_sale" : mode === "Rent" ? "for_rent" : undefined,
       });
       if (id === latestSearch.current) setResults(data);
@@ -87,12 +119,28 @@ function App() {
   const askLocation = (p) => {
     if (!profile) return needLogin();
     requestExactLocation(p.id, "Please share the exact location.")
-      .then(() => Alert.alert("Request sent", "The exact location is shared after admin review.")).catch(fail);
+      .then(() => { loadContactRequests(); Alert.alert("Request sent", "The exact location is shared after admin review."); }).catch(fail);
+  };
+  const askOwnerNumber = (p) => {
+    if (!profile) return needLogin();
+    if (!isValidPhone(profile.phone)) { setTab("ACCOUNT"); return Alert.alert("Mobile number needed", "Save your mobile number, then request again."); }
+    Alert.alert("Request contact details?", "Your name and mobile number (" + profile.phone + ") will be sent to SSLR admin.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Send request", onPress: () => requestOwnerNumber(p.id)
+        .then(() => { loadContactRequests(); Alert.alert("Request sent", "The owner's phone and email will appear here after admin approval."); })
+        .catch(fail) },
+    ]);
+  };
+  const savePhone = () => {
+    const value = newPhone.replace(/[\s-]/g, "");
+    if (!isValidPhone(value)) return Alert.alert("Check number", "Enter a valid mobile number.");
+    updateMyPhone(value).then(() => { setProfile((x) => ({ ...x, phone: value })); setNewPhone(""); }).catch(fail);
   };
   const doAuth = async () => {
     const email = auth.email.trim();
     if (!email || !auth.password) return Alert.alert("Details required", "Enter email and password.");
     if (isRegister && (!auth.fullName.trim() || !auth.phone.trim())) return Alert.alert("Details required", "Enter your name and mobile number.");
+    if (isRegister && !isValidPhone(auth.phone)) return Alert.alert("Check number", "Enter a valid mobile number.");
     if (isRegister && auth.password.length < 6) return Alert.alert("Weak password", "Use at least 6 characters.");
     setBusy(true);
     try {
@@ -106,21 +154,24 @@ function App() {
       setTab("HOME");
     } catch (e) { fail(e); } finally { setBusy(false); }
   };
-  const doLogout = () => logoutUser().then(() => { setProfile(null); setTab("ACCOUNT"); }).catch(fail);
+  const doLogout = () => logoutUser().then(() => { setProfile(null); setContactRequests([]); setLocationRequests([]); setPhotos([]); setPendingRequests(0); setNewPhone(""); setTab("ACCOUNT"); }).catch(fail);
   const submitListing = async () => {
     if (!form.title.trim() || !form.location.trim()) return Alert.alert("Details required", "Title and location are required.");
     const number = (v) => Number(v.replace(/[,\s₹]/g, "")) || null;
     if ([form.price, form.area, form.beds].some((v) => v.trim() && number(v) === null)) return Alert.alert("Check numbers", "Price, area and bedrooms must be numbers only, for example 4500000.");
     setBusy(true);
     try {
-      await submitProperty({
+      const created = await submitProperty({
         title: form.title.trim(), description: form.description.trim() || null, category: DB_CATS[form.category],
         listing_status: form.mode === "Rent" ? "for_rent" : "for_sale", price: number(form.price),
         area_sqft: number(form.area), bedrooms: number(form.beds), location_text: form.location.trim(),
       });
+      let photoError = "";
+      await uploadPropertyImages(created, photos).catch((e) => { photoError = e.message; });
+      setPhotos([]);
       setForm(emptyForm);
       setTab("ACCOUNT");
-      Alert.alert("Submitted", "Your listing was sent for admin approval. You can follow its status under My listings.");
+      Alert.alert("Submitted", photoError ? "Listing sent for approval, but some photos failed: " + photoError : "Your listing was sent for admin approval. You can follow its status under My listings.");
     } catch (e) { fail(e); } finally { setBusy(false); }
   };
 
@@ -222,17 +273,50 @@ function App() {
     </ScrollView>
   );
 
+  const OwnerNumberButton = (p) => {
+    if (profile && p.owner_id === profile.id) return null;
+    const r = profile ? contactRequests.find((x) => x.property_id === p.id) : null;
+    if (r?.status === "shared") return (
+      <View>
+        <TouchableOpacity style={styles.primaryButton} onPress={() => open(`tel:${r.owner_phone}`)}>
+          <Text style={styles.primaryButtonText}>CALL OWNER: {r.owner_phone}</Text>
+        </TouchableOpacity>
+        {r.owner_email ? <TouchableOpacity style={styles.outlineButton} onPress={() => open(`mailto:${r.owner_email}`)}><Text style={styles.outlineButtonText}>{r.owner_email}</Text></TouchableOpacity> : null}
+      </View>
+    );
+    return (
+      <TouchableOpacity style={styles.outlineButton} disabled={Boolean(r)} onPress={() => askOwnerNumber(p)}>
+        <Text style={styles.outlineButtonText}>{!r ? "REQUEST CONTACT DETAILS" : r.status === "pending" ? "CONTACT DETAILS REQUESTED" : "CONTACT REQUEST DECLINED"}</Text>
+      </TouchableOpacity>
+    );
+  };
+
+  const LocationButton = (p) => {
+    const mine = profile ? locationRequests.filter((x) => x.property_id === p.id) : [];
+    const r = mine.find((x) => x.status === "shared") || mine[0];
+    const text = !r ? "EXACT LOCATION" : r.status === "shared" ? "OPEN MAP" : r.status === "pending" ? "LOCATION REQUESTED" : "LOCATION DECLINED";
+    return (
+      <TouchableOpacity style={styles.secondaryButton} disabled={Boolean(r) && r.status !== "shared"} onPress={() => r ? open(mapUrl(r)) : askLocation(p)}>
+        <Text style={styles.secondaryText}>{text}</Text>
+      </TouchableOpacity>
+    );
+  };
+
   const PropertyCard = (p) => (
     <View key={p.id} style={styles.listCard}>
+      <TouchableOpacity onPress={() => setSelected(p)}>
+      <PropertyPhotos propertyId={p.id} cover />
       <Text style={styles.projectTag}>{String(p.listing_status || "").replace("_", " ").toUpperCase()}</Text>
       <Text style={styles.cardTitle}>{p.title}</Text>
       <Text style={styles.muted}>{p.location_text}</Text>
       <Text style={styles.projectFacts}>{money(p.price)}{p.area_sqft ? "  •  " + p.area_sqft + " sq. ft." : ""}{p.bedrooms ? "  •  " + p.bedrooms + " BHK" : ""}</Text>
-      {p.description ? <Text style={styles.body}>{p.description}</Text> : null}
+      <Text style={styles.projectTag}>VIEW DETAILS ›</Text>
+      </TouchableOpacity>
       <View style={styles.actionRow}>
         <TouchableOpacity style={styles.secondaryButton} onPress={() => enquire(p)}><Text style={styles.secondaryText}>ENQUIRE</Text></TouchableOpacity>
-        <TouchableOpacity style={styles.secondaryButton} onPress={() => askLocation(p)}><Text style={styles.secondaryText}>EXACT LOCATION</Text></TouchableOpacity>
+        {LocationButton(p)}
       </View>
+      {OwnerNumberButton(p)}
     </View>
   );
 
@@ -263,6 +347,13 @@ function App() {
         {loading ? <ActivityIndicator color={BRAND} style={{ margin: 12 }} /> : null}
         {showDemo ? <SuprabathamCard /> : null}
         {list.map(PropertyCard)}
+        {selected ? (
+          <PropertyDetails property={selected} onClose={() => setSelected(null)}>
+            <TouchableOpacity style={styles.primaryButton} onPress={() => enquire(selected)}><Text style={styles.primaryButtonText}>ENQUIRE</Text></TouchableOpacity>
+            <View style={styles.actionRow}>{LocationButton(selected)}</View>
+            {OwnerNumberButton(selected)}
+          </PropertyDetails>
+        ) : null}
         {!loading && !showDemo && !list.length ? (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyTitle}>No properties found</Text>
@@ -372,6 +463,7 @@ function App() {
         <TextInput style={styles.input} placeholder="Area (sq. ft.)" keyboardType="numeric" value={form.area} onChangeText={(v) => setF("area", v)} />
         <TextInput style={styles.input} placeholder="Bedrooms" keyboardType="numeric" value={form.beds} onChangeText={(v) => setF("beds", v)} />
         <TextInput style={[styles.input, styles.messageInput]} placeholder="Description (optional)" value={form.description} onChangeText={(v) => setF("description", v)} multiline />
+        <PhotoPicker photos={photos} onChange={setPhotos} />
         <TouchableOpacity style={styles.primaryButton} disabled={busy} onPress={submitListing}><Text style={styles.primaryButtonText}>{busy ? "PLEASE WAIT…" : "SUBMIT FOR APPROVAL"}</Text></TouchableOpacity>
         <Text style={styles.disclaimerMini}>New listings are published only after SSLR admin approval.</Text>
       </ScrollView>
@@ -385,7 +477,16 @@ function App() {
         <View>
           <Text style={styles.body}>{profile.full_name || profile.email || "Signed in"}</Text>
           <Text style={styles.muted}>Role: {profile.role}</Text>
+          {!isValidPhone(profile.phone) ? (
+            <View>
+              <TextInput style={styles.input} placeholder="Your mobile number" keyboardType="phone-pad" value={newPhone} onChangeText={setNewPhone} />
+              <TouchableOpacity style={styles.primaryButton} onPress={savePhone}><Text style={styles.primaryButtonText}>SAVE MOBILE NUMBER</Text></TouchableOpacity>
+            </View>
+          ) : null}
+          {isAdmin ? <TouchableOpacity style={styles.primaryButton} onPress={() => setTab("ADMIN")}><Text style={styles.primaryButtonText}>OPEN ADMIN DASHBOARD</Text></TouchableOpacity> : null}
           <TouchableOpacity style={styles.outlineButton} onPress={doLogout}><Text style={styles.outlineButtonText}>SIGN OUT</Text></TouchableOpacity>
+          <MyContactRequests />
+          <MyActivity />
           <MyListings />
         </View>
       ) : (
@@ -407,7 +508,7 @@ function App() {
     { id: "ADD", label: "ADD", icon: "＋" },
     { id: "SERVICES", label: "SERVICES", icon: "◇" },
     { id: "ACCOUNT", label: "ACCOUNT", icon: "☺" },
-    ...(isAdmin ? [{ id: "ADMIN", label: "ADMIN", icon: "✓" }] : []),
+    ...(isAdmin ? [{ id: "ADMIN", label: pendingRequests ? `ADMIN (${pendingRequests})` : "ADMIN", icon: "✓" }] : []),
   ];
 
   // Pages are called as plain functions (not <Page />) because they are defined inside App.
@@ -416,7 +517,7 @@ function App() {
   if (tab === "HOME") page = HomePage();
   else if (tab === "PROPERTY") page = PropertyPage();
   else if (tab === "ADD") page = AddPage();
-  else if (tab === "ADMIN") page = isAdmin ? <AdminPage /> : AccountPage();
+  else if (tab === "ADMIN") page = isAdmin ? <AdminDashboard onChanged={loadPending} /> : AccountPage();
   else if (tab === "ACCOUNT") page = AccountPage();
   else if (tab === "SUPRABATHAM") page = SuprabathamPage();
   else if (tab === "SERVICES") page = ServicePage({ kind: "SERVICES" });
@@ -442,82 +543,3 @@ function App() {
 
 export default App;
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#F7F5F0" },
-  header: { backgroundColor: BRAND, paddingTop: 7 + (Platform.OS === "android" ? StatusBar.currentHeight || 24 : 0), paddingBottom: 9, paddingHorizontal: 18, alignItems: "center" },
-  headerLogo: { width: 174, height: 76, backgroundColor: "#FFFFFF", borderRadius: 8 },
-  tagline: { color: "#F0E6CF", marginTop: 5, fontSize: 10, fontWeight: "700", textAlign: "center" },
-  main: { flex: 1 },
-  page: { padding: 17, paddingBottom: 25 },
-  hero: { backgroundColor: "#1D5145", marginHorizontal: -17, marginTop: -17, padding: 23, paddingVertical: 28 },
-  projectHero: { backgroundColor: "#1D5145", marginHorizontal: -17, marginTop: 10, padding: 23, paddingVertical: 25, borderRadius: 14 },
-  serviceHero: { backgroundColor: "#1D5145", marginHorizontal: -17, marginTop: -17, padding: 23, paddingVertical: 30 },
-  eyebrow: { color: ACCENT, letterSpacing: 2, fontSize: 10, fontWeight: "800" },
-  heroTitle: { color: "#FFFFFF", fontSize: 27, fontWeight: "900", marginTop: 10 },
-  heroSub: { color: "#E6E9E3", fontSize: 13, marginTop: 9, lineHeight: 20 },
-  searchBox: { backgroundColor: "#FFFFFF", borderRadius: 10, padding: 14, marginTop: 20 },
-  searchHint: { color: "#78827B", fontSize: 12 },
-  sectionTitle: { marginTop: 20, marginBottom: 10 },
-  sectionLabel: { color: "#A57A30", fontSize: 10, fontWeight: "800", letterSpacing: 1.6 },
-  heading: { color: "#183B32", fontSize: 21, fontWeight: "800", marginTop: 6 },
-  categoryGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" },
-  categoryCard: { width: "48.5%", backgroundColor: "#FFFFFF", borderRadius: 12, padding: 13, marginBottom: 10, minHeight: 112 },
-  categoryIcon: { color: BRAND, fontSize: 25, fontWeight: "800" },
-  categoryTitle: { color: "#203D34", fontSize: 13, fontWeight: "800", marginTop: 5 },
-  muted: { color: "#778079", fontSize: 11, marginTop: 5, lineHeight: 16 },
-  projectCard: { backgroundColor: "#FFFFFF", borderRadius: 13, overflow: "hidden", marginTop: 8, borderWidth: 1, borderColor: "#EEECE5" },
-  projectThumb: { width: "100%", height: 150, backgroundColor: "#F1F0EB" },
-  projectInfo: { padding: 13 },
-  projectTag: { color: "#A57A30", fontSize: 9, fontWeight: "800", letterSpacing: 1 },
-  cardTitle: { color: BRAND, fontSize: 17, fontWeight: "800", marginTop: 5 },
-  projectFacts: { color: "#52645B", fontSize: 11, marginTop: 8 },
-  linkText: { color: "#1D6A50", fontSize: 12, fontWeight: "800", marginTop: 10 },
-  quickLinks: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  quickLink: { backgroundColor: "#E8EEE8", borderRadius: 9, padding: 12 },
-  quickLinkText: { color: BRAND, fontSize: 11, fontWeight: "700" },
-  disclaimerMini: { color: "#858A83", fontSize: 10, lineHeight: 15, marginTop: 20 },
-  input: { borderWidth: 1, borderColor: "#E2E5DE", borderRadius: 9, paddingHorizontal: 12, paddingVertical: 12, marginTop: 10, color: "#243C33", fontSize: 13, backgroundColor: "#FFFFFF" },
-  filterRow: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginTop: 12 },
-  filterChip: { borderWidth: 1, borderColor: "#D9DED7", borderRadius: 20, paddingVertical: 8, paddingHorizontal: 11, backgroundColor: "#FFFFFF" },
-  filterChipActive: { backgroundColor: BRAND, borderColor: BRAND },
-  filterText: { color: BRAND, fontSize: 10, fontWeight: "700" },
-  filterTextActive: { color: "#FFFFFF" },
-  resultLabel: { color: "#A57A30", fontWeight: "800", fontSize: 10, letterSpacing: 1.5, marginTop: 22 },
-  emptyCard: { backgroundColor: "#FFFFFF", padding: 18, borderRadius: 12, marginTop: 10 },
-  emptyTitle: { color: BRAND, fontSize: 16, fontWeight: "800" },
-  outlineButton: { borderWidth: 1, borderColor: "#D7DDD5", borderRadius: 9, padding: 13, alignItems: "center", marginTop: 12 },
-  outlineButtonText: { color: BRAND, fontSize: 10, fontWeight: "800", letterSpacing: 0.4 },
-  backLink: { color: BRAND, fontSize: 12, fontWeight: "800", marginBottom: 8 },
-  detailImage: { width: "100%", height: 230, backgroundColor: "#F1F0EB", marginTop: 12, borderRadius: 12 },
-  caption: { color: "#7B6A4B", textAlign: "center", fontSize: 9, fontWeight: "800", marginTop: 6, letterSpacing: 0.8 },
-  stats: { backgroundColor: "#FFFFFF", borderRadius: 13, paddingVertical: 18, marginTop: 12, flexDirection: "row", justifyContent: "space-around" },
-  stat: { alignItems: "center", flex: 1 },
-  statNumber: { color: BRAND, fontSize: 20, fontWeight: "900" },
-  statLabel: { color: "#78827B", fontSize: 9, fontWeight: "700", marginTop: 4 },
-  detailPanel: { backgroundColor: "#FFFFFF", borderRadius: 12, padding: 15, marginTop: 12 },
-  detailLine: { color: "#52645B", fontSize: 12, lineHeight: 24 },
-  messageInput: { minHeight: 75, textAlignVertical: "top" },
-  primaryButton: { backgroundColor: BRAND, padding: 15, borderRadius: 9, alignItems: "center", marginTop: 13 },
-  primaryButtonText: { color: "#FFFFFF", fontWeight: "800", fontSize: 11 },
-  actionRow: { flexDirection: "row", gap: 9, marginTop: 10 },
-  secondaryButton: { backgroundColor: "#E8EEE8", borderRadius: 9, padding: 14, flex: 1, alignItems: "center" },
-  secondaryText: { color: BRAND, fontWeight: "800", fontSize: 10 },
-  disclaimerCard: { backgroundColor: "#F0EEE8", borderWidth: 1, borderColor: "#DDD8CC", borderRadius: 10, padding: 13, marginTop: 20 },
-  disclaimerTitle: { color: "#6E5124", fontSize: 10, fontWeight: "800", marginBottom: 7 },
-  disclaimer: { color: "#73766F", fontSize: 10, lineHeight: 16 },
-  serviceItem: { flexDirection: "row", alignItems: "center", backgroundColor: "#FFFFFF", borderRadius: 10, padding: 14, marginTop: 8 },
-  serviceBullet: { color: "#1D7656", fontSize: 17, fontWeight: "900", marginRight: 12 },
-  serviceText: { color: "#29463A", fontSize: 13, fontWeight: "700", flex: 1 },
-  enquiryCard: { backgroundColor: "#FFFFFF", borderRadius: 13, padding: 15, marginTop: 22 },
-  body: { color: "#66716B", fontSize: 12, lineHeight: 19, marginTop: 7 },
-  bottomNav: { flexDirection: "row", backgroundColor: "#FFFFFF", borderTopWidth: 1, borderTopColor: "#E8E7E0", paddingTop: 7, paddingBottom: 7 + (Platform.OS === "android" ? 34 : 0), paddingHorizontal: 3 },
-  navItem: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 1 },
-  navIcon: { color: "#7C8981", fontSize: 18, fontWeight: "800" },
-  navLabel: { color: "#7C8981", fontSize: 10, fontWeight: "800", marginTop: 3, textAlign: "center" },
-  navActive: { color: "#1D7656" },
-  searchRow: { flexDirection: "row", alignItems: "center", marginTop: 8 },
-  searchInput: { flex: 1, marginBottom: 0, marginRight: 8 },
-  searchBtn: { backgroundColor: ACCENT, borderRadius: 10, paddingVertical: 13, paddingHorizontal: 16 },
-  searchBtnText: { color: "#FFFFFF", fontWeight: "800", fontSize: 12 },
-  listCard: { backgroundColor: "#FFFFFF", borderRadius: 14, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: "#E8E7E0" },
-});

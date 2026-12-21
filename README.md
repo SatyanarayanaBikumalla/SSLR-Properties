@@ -132,3 +132,13 @@ The backend SQL and service functions are a starting implementation, not a finis
    `update auth.users set email_confirmed_at = now() where email_confirmed_at is null;`
 4. Make your account Admin (section 3, step 5), then sign out and in. An **ADMIN** tab appears for approving and rejecting listings.
 5. EAS builds do not read your local `.env`. Set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` as EAS environment variables for the `preview` environment.
+
+## Update: owner number requests
+
+1. In the Supabase SQL Editor, run `supabase/003_owner_contact_requests.sql` (after `002_listing_approval.sql`).
+2. Users tap **Request owner number** on a listing. Their name and mobile number go to **ADMIN → Number requests**.
+3. The owner's number is shown to that user only after the Admin taps **Share number**. There are no push notifications; the ADMIN tab shows a pending count.
+
+## Update: location requests and enquiries
+
+Run `supabase/004_location_and_enquiries.sql` after 003. Admin handles both under **ADMIN → Locations / Enquiries**.
