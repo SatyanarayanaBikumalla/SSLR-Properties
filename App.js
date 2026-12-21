@@ -6,10 +6,15 @@ import {
 import { isSupabaseConfigured } from "./src/lib/supabase";
 import {
   registerUser, loginUser, logoutUser, getMyProfile, searchPublishedProperties,
-  submitProperty, createEnquiry, requestExactLocation, searchWords
+  submitProperty, createEnquiry, requestExactLocation, searchWords,
+  requestOwnerNumber, getMyContactRequests, countPendingContactRequests, updateMyPhone, isValidPhone,
+  getMyLocationRequests
 } from "./src/services/sslrApi";
-import AdminPage from "./src/screens/AdminPage";
+import AdminDashboard from "./src/screens/AdminDashboard";
 import MyListings from "./src/screens/MyListings";
+import MyContactRequests from "./src/screens/MyContactRequests";
+import MyActivity from "./src/screens/MyActivity";
+import { mapUrl, open } from "./src/screens/shared";
 
 const BRAND = "#123B32";
 const ACCENT = "#C99A45";
@@ -52,16 +57,30 @@ function App() {
   const setF = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const [busy, setBusy] = useState(false);
   const latestSearch = useRef(0);
+  const [contactRequests, setContactRequests] = useState([]);
+  const [pendingRequests, setPendingRequests] = useState(0);
+  const [newPhone, setNewPhone] = useState("");
+  const [locationRequests, setLocationRequests] = useState([]);
   const isAdmin = profile?.role === "admin";
   const fail = (e) => Alert.alert("Error", (e && e.message) || "Something went wrong. Please try again.");
 
   useEffect(() => { if (isSupabaseConfigured) getMyProfile().then(setProfile).catch(() => {}); }, []);
   useEffect(() => { if (tab === "PROPERTY") runSearch(); }, [tab, category, mode]);
+  // Re-read the profile on Account, so a newly granted Admin role appears without signing out.
+  useEffect(() => { if (tab === "ACCOUNT" && profile) getMyProfile().then(setProfile).catch(() => {}); }, [tab]);
+  useEffect(() => { if (tab === "PROPERTY" && profile) loadContactRequests(); }, [tab, profile?.id]);
+  const loadContactRequests = () => {
+    getMyContactRequests().then(setContactRequests).catch(() => {});
+    getMyLocationRequests().then(setLocationRequests).catch(() => {});
+  };
+  const loadPending = () => countPendingContactRequests().then(setPendingRequests).catch(() => {});
+  useEffect(() => { if (isAdmin) loadPending(); }, [tab, isAdmin]);
 
   const runSearch = async () => {
     if (!isSupabaseConfigured) { setResults([]); return; }
     const id = ++latestSearch.current;
     setLoading(true);
+    if (profile) loadContactRequests();
     try {
       const data = await searchPublishedProperties({
         categories: searchCategories(category), location: search, maxPrice: Number(maxPrice.replace(/\D/g, "")) || undefined,
@@ -87,12 +106,28 @@ function App() {
   const askLocation = (p) => {
     if (!profile) return needLogin();
     requestExactLocation(p.id, "Please share the exact location.")
-      .then(() => Alert.alert("Request sent", "The exact location is shared after admin review.")).catch(fail);
+      .then(() => { loadContactRequests(); Alert.alert("Request sent", "The exact location is shared after admin review."); }).catch(fail);
+  };
+  const askOwnerNumber = (p) => {
+    if (!profile) return needLogin();
+    if (!isValidPhone(profile.phone)) { setTab("ACCOUNT"); return Alert.alert("Mobile number needed", "Save your mobile number, then request again."); }
+    Alert.alert("Request owner number?", "Your name and mobile number (" + profile.phone + ") will be sent to SSLR admin.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Send request", onPress: () => requestOwnerNumber(p.id)
+        .then(() => { loadContactRequests(); Alert.alert("Request sent", "The owner's number will appear here after admin approval."); })
+        .catch(fail) },
+    ]);
+  };
+  const savePhone = () => {
+    const value = newPhone.replace(/[\s-]/g, "");
+    if (!isValidPhone(value)) return Alert.alert("Check number", "Enter a valid mobile number.");
+    updateMyPhone(value).then(() => { setProfile((x) => ({ ...x, phone: value })); setNewPhone(""); }).catch(fail);
   };
   const doAuth = async () => {
     const email = auth.email.trim();
     if (!email || !auth.password) return Alert.alert("Details required", "Enter email and password.");
     if (isRegister && (!auth.fullName.trim() || !auth.phone.trim())) return Alert.alert("Details required", "Enter your name and mobile number.");
+    if (isRegister && !isValidPhone(auth.phone)) return Alert.alert("Check number", "Enter a valid mobile number.");
     if (isRegister && auth.password.length < 6) return Alert.alert("Weak password", "Use at least 6 characters.");
     setBusy(true);
     try {
@@ -106,7 +141,7 @@ function App() {
       setTab("HOME");
     } catch (e) { fail(e); } finally { setBusy(false); }
   };
-  const doLogout = () => logoutUser().then(() => { setProfile(null); setTab("ACCOUNT"); }).catch(fail);
+  const doLogout = () => logoutUser().then(() => { setProfile(null); setContactRequests([]); setLocationRequests([]); setPendingRequests(0); setNewPhone(""); setTab("ACCOUNT"); }).catch(fail);
   const submitListing = async () => {
     if (!form.title.trim() || !form.location.trim()) return Alert.alert("Details required", "Title and location are required.");
     const number = (v) => Number(v.replace(/[,\s₹]/g, "")) || null;
@@ -222,6 +257,32 @@ function App() {
     </ScrollView>
   );
 
+  const OwnerNumberButton = (p) => {
+    if (profile && p.owner_id === profile.id) return null;
+    const r = profile ? contactRequests.find((x) => x.property_id === p.id) : null;
+    if (r?.status === "shared") return (
+      <TouchableOpacity style={styles.primaryButton} onPress={() => Linking.openURL(`tel:${r.owner_phone}`).catch(() => {})}>
+        <Text style={styles.primaryButtonText}>CALL OWNER: {r.owner_phone}</Text>
+      </TouchableOpacity>
+    );
+    return (
+      <TouchableOpacity style={styles.outlineButton} disabled={Boolean(r)} onPress={() => askOwnerNumber(p)}>
+        <Text style={styles.outlineButtonText}>{!r ? "REQUEST OWNER NUMBER" : r.status === "pending" ? "OWNER NUMBER REQUESTED" : "OWNER NUMBER REQUEST DECLINED"}</Text>
+      </TouchableOpacity>
+    );
+  };
+
+  const LocationButton = (p) => {
+    const mine = profile ? locationRequests.filter((x) => x.property_id === p.id) : [];
+    const r = mine.find((x) => x.status === "shared") || mine[0];
+    const text = !r ? "EXACT LOCATION" : r.status === "shared" ? "OPEN MAP" : r.status === "pending" ? "LOCATION REQUESTED" : "LOCATION DECLINED";
+    return (
+      <TouchableOpacity style={styles.secondaryButton} disabled={Boolean(r) && r.status !== "shared"} onPress={() => r ? open(mapUrl(r)) : askLocation(p)}>
+        <Text style={styles.secondaryText}>{text}</Text>
+      </TouchableOpacity>
+    );
+  };
+
   const PropertyCard = (p) => (
     <View key={p.id} style={styles.listCard}>
       <Text style={styles.projectTag}>{String(p.listing_status || "").replace("_", " ").toUpperCase()}</Text>
@@ -231,8 +292,9 @@ function App() {
       {p.description ? <Text style={styles.body}>{p.description}</Text> : null}
       <View style={styles.actionRow}>
         <TouchableOpacity style={styles.secondaryButton} onPress={() => enquire(p)}><Text style={styles.secondaryText}>ENQUIRE</Text></TouchableOpacity>
-        <TouchableOpacity style={styles.secondaryButton} onPress={() => askLocation(p)}><Text style={styles.secondaryText}>EXACT LOCATION</Text></TouchableOpacity>
+        {LocationButton(p)}
       </View>
+      {OwnerNumberButton(p)}
     </View>
   );
 
@@ -385,7 +447,16 @@ function App() {
         <View>
           <Text style={styles.body}>{profile.full_name || profile.email || "Signed in"}</Text>
           <Text style={styles.muted}>Role: {profile.role}</Text>
+          {!isValidPhone(profile.phone) ? (
+            <View>
+              <TextInput style={styles.input} placeholder="Your mobile number" keyboardType="phone-pad" value={newPhone} onChangeText={setNewPhone} />
+              <TouchableOpacity style={styles.primaryButton} onPress={savePhone}><Text style={styles.primaryButtonText}>SAVE MOBILE NUMBER</Text></TouchableOpacity>
+            </View>
+          ) : null}
+          {isAdmin ? <TouchableOpacity style={styles.primaryButton} onPress={() => setTab("ADMIN")}><Text style={styles.primaryButtonText}>OPEN ADMIN DASHBOARD</Text></TouchableOpacity> : null}
           <TouchableOpacity style={styles.outlineButton} onPress={doLogout}><Text style={styles.outlineButtonText}>SIGN OUT</Text></TouchableOpacity>
+          <MyContactRequests />
+          <MyActivity />
           <MyListings />
         </View>
       ) : (
@@ -407,7 +478,7 @@ function App() {
     { id: "ADD", label: "ADD", icon: "＋" },
     { id: "SERVICES", label: "SERVICES", icon: "◇" },
     { id: "ACCOUNT", label: "ACCOUNT", icon: "☺" },
-    ...(isAdmin ? [{ id: "ADMIN", label: "ADMIN", icon: "✓" }] : []),
+    ...(isAdmin ? [{ id: "ADMIN", label: pendingRequests ? `ADMIN (${pendingRequests})` : "ADMIN", icon: "✓" }] : []),
   ];
 
   // Pages are called as plain functions (not <Page />) because they are defined inside App.
@@ -416,7 +487,7 @@ function App() {
   if (tab === "HOME") page = HomePage();
   else if (tab === "PROPERTY") page = PropertyPage();
   else if (tab === "ADD") page = AddPage();
-  else if (tab === "ADMIN") page = isAdmin ? <AdminPage /> : AccountPage();
+  else if (tab === "ADMIN") page = isAdmin ? <AdminDashboard onChanged={loadPending} /> : AccountPage();
   else if (tab === "ACCOUNT") page = AccountPage();
   else if (tab === "SUPRABATHAM") page = SuprabathamPage();
   else if (tab === "SERVICES") page = ServicePage({ kind: "SERVICES" });
