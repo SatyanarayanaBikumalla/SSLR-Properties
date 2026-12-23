@@ -50,10 +50,11 @@ export async function submitProperty(property) {
   if (error) throw error;
   return data;
 }
-export async function searchPublishedProperties({ categories, location, maxPrice, listingStatus } = {}) {
+export async function searchPublishedProperties({ categories, location, maxPrice, listingStatus, offerType } = {}) {
   let query = requireSupabase().from('properties').select('*').eq('approval_status', 'approved').eq('is_active', true);
   if (categories) query = query.in('category', categories);
   if (listingStatus) query = query.eq('listing_status', listingStatus);
+  if (offerType) query = query.eq('offer_type', offerType);
   // Every word must appear in the title, location or description, in any order.
   for (const word of searchWords(location)) {
     query = query.or(['title', 'location_text', 'description'].map((c) => `${c}.ilike."%${word}%"`).join(','));
@@ -292,4 +293,27 @@ export async function shareOwnerContact(propertyId, customerId) {
   if (error) throw error;
   if (!data) throw new Error('No contact request exists for this enquiry. The customer may need to add a mobile number.');
   await reviewContactRequest(data.id, 'shared');
+}
+
+// Fraud control (Admin only; the database refuses anyone else)
+export async function blockUser(userId, reason) {
+  const { error } = await requireSupabase().rpc('admin_block_user', { p_user: userId, p_reason: reason || '' });
+  if (error) throw error;
+}
+export async function unblockUser(blockId) {
+  const { error } = await requireSupabase().rpc('admin_unblock_user', { p_block: blockId });
+  if (error) throw error;
+}
+export async function getBlockedUsers() {
+  const { data, error } = await requireSupabase().from('blocked_users')
+    .select('*, blocker:profiles!blocked_users_blocked_by_fkey(full_name)').order('created_at', { ascending: false });
+  if (error) throw error;
+  return data;
+}
+export async function getMyRedemptionFor(propertyId) {
+  const customerId = await currentUserId();
+  const { data, error } = await requireSupabase().from('promo_redemptions').select('code, discount_percent, status, discount_amount')
+    .eq('property_id', propertyId).eq('customer_id', customerId).maybeSingle();
+  if (error) throw error;
+  return data;
 }

@@ -3,6 +3,7 @@ import { ScrollView, Text, TextInput, TouchableOpacity, View } from "react-nativ
 import { getAdminPropertyContacts } from "../services/propertyImages";
 import { label, open } from "./shared";
 import EditProperty from "../components/EditProperty";
+import DangerActions from "../components/DangerActions";
 import styles from "./listingStyles";
 
 export default function AdminProperties() {
@@ -27,6 +28,7 @@ export default function AdminProperties() {
           <TouchableOpacity onPress={() => open(`tel:${p.owner_phone}`)}><Text style={styles.facts}>{p.owner_name}  •  {p.owner_phone || "No number"}</Text></TouchableOpacity>
           <TouchableOpacity onPress={() => open(`mailto:${p.owner_email}`)}><Text style={styles.facts}>{p.owner_email}</Text></TouchableOpacity>
           <TouchableOpacity style={styles.chip} onPress={() => setEditing(p.id)}><Text style={styles.chipText}>✎ EDIT</Text></TouchableOpacity>
+          <DangerActions property={p} onChanged={load} />
         </View>
       ))}
       {editing ? <EditProperty propertyId={editing} isAdmin onClose={(changed) => { setEditing(null); if (changed) load(); }} /> : null}

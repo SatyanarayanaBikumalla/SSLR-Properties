@@ -16,7 +16,7 @@ export async function uploadPropertyImages(property, assets) {
 }
 
 // The bucket is private, so photos are shown through links that expire after an hour.
-export async function getPropertyImageUrls(propertyId, limit = 6) {
+export async function getPropertyImageUrls(propertyId, limit = 10) {
   const db = requireSupabase();
   const rows = await db.from("property_images").select("storage_path").eq("property_id", propertyId).order("created_at").limit(limit);
   if (rows.error) throw rows.error;
@@ -75,4 +75,17 @@ export async function getCoverUrls(propertyIds) {
   if (links.error) throw links.error;
   const urlByPath = Object.fromEntries(links.data.map((l) => [l.path, l.signedUrl]));
   return Object.fromEntries(Object.entries(first).map(([id, path]) => [id, urlByPath[path]]));
+}
+
+// Admin: delete a listing. Photo files go first, then the row (which removes its enquiries and requests too).
+export async function deleteListing(id) {
+  const db = requireSupabase();
+  const rows = await db.from("property_images").select("storage_path").eq("property_id", id);
+  if (rows.error) throw rows.error;
+  if (rows.data.length) {
+    const files = await db.storage.from(BUCKET).remove(rows.data.map((r) => r.storage_path));
+    if (files.error) throw files.error;
+  }
+  const { error } = await db.from("properties").delete().eq("id", id);
+  if (error) throw error;
 }

@@ -4,6 +4,7 @@ import { getPropertiesForReview, reviewProperty } from "../services/sslrApi";
 import Chips from "../components/Chips";
 import PropertyPhotos from "../components/PropertyPhotos";
 import EditProperty from "../components/EditProperty";
+import DangerActions from "../components/DangerActions";
 import styles, { listingFacts } from "./listingStyles";
 
 const STATUSES = ["pending", "approved", "rejected"];
@@ -76,6 +77,7 @@ export default function AdminPage() {
               </TouchableOpacity>
             ) : null}
           </View>
+          <DangerActions property={p} onChanged={load} />
         </View>
       ))}
       {editing ? <EditProperty propertyId={editing} isAdmin onClose={(changed) => { setEditing(null); if (changed) load(); }} /> : null}

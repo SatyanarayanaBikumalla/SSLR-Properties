@@ -23,7 +23,7 @@ import MyActivity from "./src/screens/MyActivity";
 import { mapUrl, mapSearchUrl, open } from "./src/screens/shared";
 import ApplyCode from "./src/components/ApplyCode";
 import FeedbackForm from "./src/components/FeedbackForm";
-import { SECTORS, DB_CATS, sectorOf, searchCategories } from "./src/config/sectors";
+import { SECTORS, DB_CATS, sectorOf, searchCategories, postOptions, resolvePost } from "./src/config/sectors";
 
 const CONTACT_PHONE = "919704385122";
 const CONTACT_EMAIL = "satyakdc@gmail.com";
@@ -57,7 +57,7 @@ function App() {
   const [maxPrice, setMaxPrice] = useState("");
   const [isRegister, setIsRegister] = useState(false);
   const [auth, setAuth] = useState({ email: "", password: "", fullName: "", phone: "" });
-  const emptyForm = { title: "", category: "Apartments", mode: "Buy", price: "", area: "", beds: "", location: "", description: "" };
+  const emptyForm = { title: "", category: "Apartments", mode: "Sell", price: "", area: "", beds: "", location: "", description: "" };
   const [form, setForm] = useState(emptyForm);
   const setA = (k, v) => setAuth((a) => ({ ...a, [k]: v }));
   const setF = (k, v) => setForm((f) => ({ ...f, [k]: v }));
@@ -70,13 +70,16 @@ function App() {
   const [selected, setSelected] = useState(null);
   const [sector, setSector] = useState("property");
   const [covers, setCovers] = useState({});
+  const [want, setWant] = useState("Available");
+  const blocked = Boolean(profile) && profile.is_active === false;
+  const blockedAlert = () => Alert.alert("Account blocked", "Your account is blocked. Please contact SSLR Properties.");
   useEffect(() => { setSelected(null); }, [tab]);
   const [locationRequests, setLocationRequests] = useState([]);
   const isAdmin = profile?.role === "admin";
   const fail = (e) => Alert.alert("Error", (e && e.message) || "Something went wrong. Please try again.");
 
   useEffect(() => { if (isSupabaseConfigured) getMyProfile().then(setProfile).catch(() => {}); }, []);
-  useEffect(() => { if (tab === "PROPERTY") runSearch(); }, [tab, category, mode, sector]);
+  useEffect(() => { if (tab === "PROPERTY") runSearch(); }, [tab, category, mode, sector, want]);
   // Re-read the profile on Account, so a newly granted Admin role appears without signing out.
   useEffect(() => { if (tab === "ACCOUNT" && profile) getMyProfile().then(setProfile).catch(() => {}); }, [tab]);
   useEffect(() => { if (tab === "PROPERTY" && profile) loadContactRequests(); }, [tab, profile?.id]);
@@ -95,6 +98,7 @@ function App() {
     try {
       const data = await searchPublishedProperties({
         categories: searchCategories(sector, category), location: search, maxPrice: parseBudget(maxPrice),
+        offerType: want === "Wanted" ? "need" : "offer",
         listingStatus: sector !== "property" ? undefined : mode === "Buy" ? "for_sale" : mode === "Rent" ? "for_rent" : undefined,
       });
       if (id === latestSearch.current) { setResults(data); getCoverUrls(data.map((p) => p.id)).then((c) => id === latestSearch.current && setCovers(c)).catch(() => setCovers({})); }
@@ -111,6 +115,7 @@ function App() {
   const needLogin = () => { Alert.alert("Sign in required", "Please sign in or register first."); setTab("ACCOUNT"); };
   const enquire = (p) => {
     if (!profile) return needLogin();
+    if (blocked) return blockedAlert();
     if (p.owner_id === profile.id) return Alert.alert("Your listing", "You cannot enquire about your own listing.");
     createEnquiry({ propertyId: p.id, message: "I am interested in " + p.title })
       .then(() => Alert.alert("Enquiry sent", "Admin has your number and will share the owner's contact with you.")).catch(fail);
@@ -155,6 +160,7 @@ function App() {
   };
   const doLogout = () => logoutUser().then(() => { setProfile(null); setContactRequests([]); setLocationRequests([]); setPhotos([]); setPendingRequests(0); setNewPhone(""); setTab("ACCOUNT"); }).catch(fail);
   const submitListing = async () => {
+    if (blocked) return blockedAlert();
     if (!form.title.trim() || !form.location.trim()) return Alert.alert("Details required", "Title and location are required.");
     const number = (v) => Number(v.replace(/[,\s₹]/g, "")) || null;
     if ([form.price, form.area, form.beds].some((v) => v.trim() && number(v) === null)) return Alert.alert("Check numbers", "Price, area and bedrooms must be numbers only, for example 4500000.");
@@ -162,7 +168,7 @@ function App() {
     try {
       const created = await submitProperty({
         title: form.title.trim(), description: form.description.trim() || null, category: sector === "property" ? DB_CATS[form.category] : SECTORS[sector].category,
-        listing_status: sector === "property" && form.mode === "Rent" ? "for_rent" : "for_sale", price: number(form.price),
+        listing_status: resolvePost(sector, form.mode).listing_status, offer_type: resolvePost(sector, form.mode).offer_type, price: number(form.price),
         area_sqft: number(form.area), bedrooms: number(form.beds), location_text: form.location.trim(),
       });
       let photoError = "";
@@ -257,7 +263,7 @@ function App() {
           <TouchableOpacity style={styles.searchBtn} onPress={searchFromHome}><Text style={styles.searchBtnText}>SEARCH</Text></TouchableOpacity>
         </View>
       </View>
-      <TouchableOpacity style={styles.outlineButton} onPress={() => { setSector("property"); setTab("ADD"); }}><Text style={styles.outlineButtonText}>＋  POST YOUR PROPERTY</Text></TouchableOpacity>
+      <TouchableOpacity style={styles.outlineButton} onPress={() => { setSector("property"); setTab("ADD"); }}><Text style={styles.outlineButtonText}>＋  POST YOUR PROPERTY/SERVICE</Text></TouchableOpacity>
       <SectionTitle label="EXPLORE" title="Find properties by category" />
       <View style={styles.categoryGrid}>
         {categories.map((item) => <CategoryCard key={item.title} item={item} />)}
@@ -311,7 +317,7 @@ function App() {
     <View key={p.id} style={styles.listCard}>
       <TouchableOpacity onPress={() => setSelected(p)}>
       <PropertyPhotos propertyId={p.id} cover url={covers[p.id] ?? null} />
-      <Text style={styles.projectTag}>{sectorOf(p.category) === "property" ? String(p.listing_status || "").replace("_", " ").toUpperCase() : SECTORS[sectorOf(p.category)].label.toUpperCase()}</Text>
+      <Text style={styles.projectTag}>{p.offer_type === "need" ? "WANTED  •  " : ""}{sectorOf(p.category) === "property" ? String(p.listing_status || "").replace("_", " ").toUpperCase() : SECTORS[sectorOf(p.category)].label.toUpperCase()}</Text>
       <Text style={styles.cardTitle}>{p.title}</Text>
       <Text style={styles.muted}>{p.location_text}</Text>
       <Text style={styles.projectFacts}>{money(p.price)}{p.area_sqft ? "  •  " + p.area_sqft + " sq. ft." : ""}{p.bedrooms ? "  •  " + p.bedrooms + " BHK" : ""}</Text>
@@ -350,6 +356,7 @@ function App() {
         </View>
         {sector === "property" ? Chips({ options: ["All", ...Object.keys(DB_CATS)], value: category, onPick: setCategory }) : null}
         {sector === "property" ? Chips({ options: ["Any", "Buy", "Rent"], value: mode, onPick: setMode }) : null}
+        {Chips({ options: ["Available", "Wanted"], value: want, onPick: setWant })}
         <TextInput style={styles.input} placeholder="Maximum budget in ₹ (optional)" keyboardType="numeric" value={maxPrice} onChangeText={setMaxPrice} onSubmitEditing={runSearch} />
         {loading ? <ActivityIndicator color={BRAND} style={{ margin: 12 }} /> : null}
         {showDemo ? <SuprabathamCard /> : null}
@@ -359,7 +366,7 @@ function App() {
             <TouchableOpacity style={styles.primaryButton} onPress={() => enquire(selected)}><Text style={styles.primaryButtonText}>{SECTORS[sectorOf(selected.category)].request}</Text></TouchableOpacity>
             <View style={styles.actionRow}>{LocationButton(selected)}<TouchableOpacity style={styles.secondaryButton} onPress={() => open(mapSearchUrl(selected))}><Text style={styles.secondaryText}>VIEW ON MAP</Text></TouchableOpacity></View>
             {OwnerNumberButton(selected)}
-            <ApplyCode propertyId={selected.id} signedIn={Boolean(profile)} onNeedLogin={needLogin} />
+            <ApplyCode adminPhone={CONTACT_PHONE} propertyId={selected.id} signedIn={Boolean(profile)} onNeedLogin={needLogin} />
           </PropertyDetails>
         ) : null}
         {!loading && !showDemo && !list.length ? (
@@ -467,7 +474,7 @@ function App() {
         <TextInput style={styles.input} placeholder={sector === "property" ? "Title * (e.g. 3 BHK flat in Hayath Nagar)" : "Service name *"} value={form.title} onChangeText={(v) => setF("title", v)} />
         <TextInput style={styles.input} placeholder={sector === "property" ? "Location * (area, city)" : "Service area * (area, city)"} value={form.location} onChangeText={(v) => setF("location", v)} />
         {sector === "property" ? Chips({ options: Object.keys(DB_CATS), value: form.category, onPick: (v) => setF("category", v) }) : null}
-        {sector === "property" ? Chips({ options: ["Buy", "Rent"], value: form.mode, onPick: (v) => setF("mode", v) }) : null}
+        {Chips({ options: Object.keys(postOptions(sector)), value: resolvePost(sector, form.mode).mode, onPick: (v) => setF("mode", v) })}
         <TextInput style={styles.input} placeholder={sector === "property" ? "Price in ₹" : "Starting price in ₹"} keyboardType="numeric" value={form.price} onChangeText={(v) => setF("price", v)} />
         {sector === "property" ? <TextInput style={styles.input} placeholder="Area (sq. ft.)" keyboardType="numeric" value={form.area} onChangeText={(v) => setF("area", v)} /> : null}
         {sector === "property" ? <TextInput style={styles.input} placeholder="Bedrooms" keyboardType="numeric" value={form.beds} onChangeText={(v) => setF("beds", v)} /> : null}
@@ -486,6 +493,7 @@ function App() {
         <View>
           <Text style={styles.body}>{profile.full_name || profile.email || "Signed in"}</Text>
           <Text style={styles.muted}>Role: {profile.role}</Text>
+          {blocked ? <Text style={styles.reason}>Your account is blocked. Please contact SSLR Properties.</Text> : null}
           {!isValidPhone(profile.phone) ? (
             <View>
               <TextInput style={styles.input} placeholder="Your mobile number" keyboardType="phone-pad" value={newPhone} onChangeText={setNewPhone} />

@@ -9,7 +9,7 @@ export default function PropertyPhotos({ propertyId, cover, url }) {
   useEffect(() => {
     if (preloaded) return undefined;
     let active = true;
-    getPropertyImageUrls(propertyId, cover ? 1 : 6).then((u) => active && setUrls(u)).catch(() => {});
+    getPropertyImageUrls(propertyId, cover ? 1 : 10).then((u) => active && setUrls(u)).catch(() => {});
     return () => { active = false; };
   }, [propertyId]);
   if (preloaded) return url ? <Image source={{ uri: url }} style={styles.cover} /> : null;

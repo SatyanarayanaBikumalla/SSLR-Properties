@@ -7,12 +7,13 @@ import AdminEnquiries from "./AdminEnquiries";
 import AdminProperties from "./AdminProperties";
 import AdminPromos from "./AdminPromos";
 import AdminFeedback from "./AdminFeedback";
+import AdminBlocked from "./AdminBlocked";
 import styles from "./listingStyles";
 
 export default function AdminDashboard({ onChanged }) {
   const [section, setSection] = useState("listings");
   const sections = [
-    ["listings", "APPROVALS"], ["requests", "NUMBERS"], ["locations", "LOCATIONS"], ["enquiries", "ENQUIRIES"], ["all", "ALL LISTINGS"], ["promos", "PROMO CODES"], ["feedback", "FEEDBACK"],
+    ["listings", "APPROVALS"], ["requests", "NUMBERS"], ["locations", "LOCATIONS"], ["enquiries", "ENQUIRIES"], ["all", "ALL LISTINGS"], ["promos", "PROMO CODES"], ["feedback", "FEEDBACK"], ["blocked", "BLOCKED"],
   ];
   return (
     <View style={{ flex: 1 }}>
@@ -30,6 +31,7 @@ export default function AdminDashboard({ onChanged }) {
       {section === "all" ? <AdminProperties /> : null}
       {section === "promos" ? <AdminPromos /> : null}
       {section === "feedback" ? <AdminFeedback /> : null}
+      {section === "blocked" ? <AdminBlocked /> : null}
     </View>
   );
 }

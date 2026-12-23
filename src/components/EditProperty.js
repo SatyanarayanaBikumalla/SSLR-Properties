@@ -79,7 +79,7 @@ export default function EditProperty({ propertyId, isAdmin, onClose }) {
                 </TouchableOpacity>
               ))}
             </View>
-            <PhotoPicker photos={photos} onChange={setPhotos} max={6 - kept.length} />
+            <PhotoPicker photos={photos} onChange={setPhotos} max={10 - kept.length} />
             <TouchableOpacity style={shared.approve} disabled={busy} onPress={save}>
               <Text style={shared.approveText}>{busy ? "SAVING…" : "SAVE CHANGES"}</Text>
             </TouchableOpacity>
