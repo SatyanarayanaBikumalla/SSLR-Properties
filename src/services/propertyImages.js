@@ -31,3 +31,48 @@ export async function getAdminPropertyContacts() {
   if (error) throw error;
   return data;
 }
+
+export async function getPropertyForEdit(id) {
+  const db = requireSupabase();
+  const property = await db.from("properties").select("*").eq("id", id).single();
+  if (property.error) throw property.error;
+  const rows = await db.from("property_images").select("id, storage_path").eq("property_id", id).order("created_at");
+  if (rows.error) throw rows.error;
+  let urls = [];
+  if (rows.data.length) {
+    const links = await db.storage.from(BUCKET).createSignedUrls(rows.data.map((r) => r.storage_path), 3600);
+    if (links.error) throw links.error;
+    urls = links.data.map((l) => l.signedUrl);
+  }
+  return { property: property.data, images: rows.data.map((r, i) => ({ ...r, url: urls[i] })) };
+}
+
+export async function updateProperty(id, changes) {
+  const { error } = await requireSupabase().from("properties").update(changes).eq("id", id).select("id").single();
+  if (error) throw error;
+}
+
+export async function removePropertyImage(image) {
+  const db = requireSupabase();
+  // The file goes first: its access rules depend on the database row.
+  const file = await db.storage.from(BUCKET).remove([image.storage_path]);
+  if (file.error) throw file.error;
+  const { error } = await db.from("property_images").delete().eq("id", image.id);
+  if (error) throw error;
+}
+
+// One request for all search results, instead of two requests per card.
+export async function getCoverUrls(propertyIds) {
+  if (!propertyIds.length) return {};
+  const db = requireSupabase();
+  const rows = await db.from("property_images").select("property_id, storage_path").in("property_id", propertyIds).order("created_at");
+  if (rows.error) throw rows.error;
+  const first = {};
+  for (const r of rows.data) if (!first[r.property_id]) first[r.property_id] = r.storage_path;
+  const paths = Object.values(first);
+  if (!paths.length) return {};
+  const links = await db.storage.from(BUCKET).createSignedUrls(paths, 3600);
+  if (links.error) throw links.error;
+  const urlByPath = Object.fromEntries(links.data.map((l) => [l.path, l.signedUrl]));
+  return Object.fromEntries(Object.entries(first).map(([id, path]) => [id, urlByPath[path]]));
+}

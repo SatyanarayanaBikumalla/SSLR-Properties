@@ -16,11 +16,14 @@ import { BRAND, ACCENT } from "./src/styles/theme";
 import PropertyPhotos from "./src/components/PropertyPhotos";
 import PhotoPicker from "./src/components/PhotoPicker";
 import PropertyDetails from "./src/components/PropertyDetails";
-import { uploadPropertyImages } from "./src/services/propertyImages";
+import { uploadPropertyImages, getCoverUrls } from "./src/services/propertyImages";
 import MyListings from "./src/screens/MyListings";
 import MyContactRequests from "./src/screens/MyContactRequests";
 import MyActivity from "./src/screens/MyActivity";
-import { mapUrl, open } from "./src/screens/shared";
+import { mapUrl, mapSearchUrl, open } from "./src/screens/shared";
+import ApplyCode from "./src/components/ApplyCode";
+import FeedbackForm from "./src/components/FeedbackForm";
+import { SECTORS, DB_CATS, sectorOf, searchCategories } from "./src/config/sectors";
 
 const CONTACT_PHONE = "919704385122";
 const CONTACT_EMAIL = "satyakdc@gmail.com";
@@ -32,13 +35,6 @@ const categories = [
   { title: "Commercial", subtitle: "Shops and office spaces", icon: "▤" },
 ];
 
-const DB_CATS = {
-  "Independent Houses": "independent_house", Plots: "plot", Apartments: "apartment", Commercial: "commercial",
-  Villas: "villa", "Under Construction": "under_construction", "Completed Apartments": "completed_apartment",
-};
-// The "Apartments" filter also covers under-construction and completed apartments.
-const searchCategories = (name) => name === "All" ? undefined
-  : name === "Apartments" ? ["apartment", "under_construction", "completed_apartment"] : [DB_CATS[name]];
 // Accepts "5000000", "50,00,000", "50 lakh" or "1.5 crore".
 const parseBudget = (text) => {
   const t = text.toLowerCase().replace(/[,₹\s]|rs\.?/g, "");
@@ -72,13 +68,15 @@ function App() {
   const [newPhone, setNewPhone] = useState("");
   const [photos, setPhotos] = useState([]);
   const [selected, setSelected] = useState(null);
+  const [sector, setSector] = useState("property");
+  const [covers, setCovers] = useState({});
   useEffect(() => { setSelected(null); }, [tab]);
   const [locationRequests, setLocationRequests] = useState([]);
   const isAdmin = profile?.role === "admin";
   const fail = (e) => Alert.alert("Error", (e && e.message) || "Something went wrong. Please try again.");
 
   useEffect(() => { if (isSupabaseConfigured) getMyProfile().then(setProfile).catch(() => {}); }, []);
-  useEffect(() => { if (tab === "PROPERTY") runSearch(); }, [tab, category, mode]);
+  useEffect(() => { if (tab === "PROPERTY") runSearch(); }, [tab, category, mode, sector]);
   // Re-read the profile on Account, so a newly granted Admin role appears without signing out.
   useEffect(() => { if (tab === "ACCOUNT" && profile) getMyProfile().then(setProfile).catch(() => {}); }, [tab]);
   useEffect(() => { if (tab === "PROPERTY" && profile) loadContactRequests(); }, [tab, profile?.id]);
@@ -96,10 +94,10 @@ function App() {
     if (profile) loadContactRequests();
     try {
       const data = await searchPublishedProperties({
-        categories: searchCategories(category), location: search, maxPrice: parseBudget(maxPrice),
-        listingStatus: mode === "Buy" ? "for_sale" : mode === "Rent" ? "for_rent" : undefined,
+        categories: searchCategories(sector, category), location: search, maxPrice: parseBudget(maxPrice),
+        listingStatus: sector !== "property" ? undefined : mode === "Buy" ? "for_sale" : mode === "Rent" ? "for_rent" : undefined,
       });
-      if (id === latestSearch.current) setResults(data);
+      if (id === latestSearch.current) { setResults(data); getCoverUrls(data.map((p) => p.id)).then((c) => id === latestSearch.current && setCovers(c)).catch(() => setCovers({})); }
     } catch (e) {
       if (id === latestSearch.current) { setResults([]); fail(e); }
     } finally {
@@ -108,13 +106,14 @@ function App() {
   };
 
   // A search from Home looks across everything, not the filters left over from last time.
-  const searchFromHome = () => { setCategory("All"); setMode("Any"); setMaxPrice(""); setTab("PROPERTY"); };
+  const searchFromHome = () => { setSector("property"); setCategory("All"); setMode("Any"); setMaxPrice(""); setTab("PROPERTY"); };
 
   const needLogin = () => { Alert.alert("Sign in required", "Please sign in or register first."); setTab("ACCOUNT"); };
   const enquire = (p) => {
     if (!profile) return needLogin();
+    if (p.owner_id === profile.id) return Alert.alert("Your listing", "You cannot enquire about your own listing.");
     createEnquiry({ propertyId: p.id, message: "I am interested in " + p.title })
-      .then(() => Alert.alert("Enquiry sent", "Our team will contact you soon.")).catch(fail);
+      .then(() => Alert.alert("Enquiry sent", "Admin has your number and will share the owner's contact with you.")).catch(fail);
   };
   const askLocation = (p) => {
     if (!profile) return needLogin();
@@ -162,8 +161,8 @@ function App() {
     setBusy(true);
     try {
       const created = await submitProperty({
-        title: form.title.trim(), description: form.description.trim() || null, category: DB_CATS[form.category],
-        listing_status: form.mode === "Rent" ? "for_rent" : "for_sale", price: number(form.price),
+        title: form.title.trim(), description: form.description.trim() || null, category: sector === "property" ? DB_CATS[form.category] : SECTORS[sector].category,
+        listing_status: sector === "property" && form.mode === "Rent" ? "for_rent" : "for_sale", price: number(form.price),
         area_sqft: number(form.area), bedrooms: number(form.beds), location_text: form.location.trim(),
       });
       let photoError = "";
@@ -203,7 +202,11 @@ function App() {
   const emailUs = () => Linking.openURL(`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Enquiry for SSLR Properties")}`)
     .catch(() => Alert.alert("Email unavailable", "Please configure the contact email."));
 
+  const goSector = (key, categoryName = "All", listingMode = "Any") => {
+    setSector(key); setCategory(categoryName); setMode(listingMode); setMaxPrice(""); setSearch(""); setTab("PROPERTY");
+  };
   const goToProperty = (item) => {
+    setSector("property");
     setCategory(item);
     setTab("PROPERTY");
   };
@@ -254,20 +257,22 @@ function App() {
           <TouchableOpacity style={styles.searchBtn} onPress={searchFromHome}><Text style={styles.searchBtnText}>SEARCH</Text></TouchableOpacity>
         </View>
       </View>
-      <TouchableOpacity style={styles.outlineButton} onPress={() => setTab("ADD")}><Text style={styles.outlineButtonText}>＋  POST YOUR PROPERTY</Text></TouchableOpacity>
+      <TouchableOpacity style={styles.outlineButton} onPress={() => { setSector("property"); setTab("ADD"); }}><Text style={styles.outlineButtonText}>＋  POST YOUR PROPERTY</Text></TouchableOpacity>
       <SectionTitle label="EXPLORE" title="Find properties by category" />
       <View style={styles.categoryGrid}>
         {categories.map((item) => <CategoryCard key={item.title} item={item} />)}
       </View>
+      <TouchableOpacity style={styles.outlineButton} onPress={() => goSector("property", "Independent Houses", "Rent")}><Text style={styles.outlineButtonText}>RENT HOUSES  ›</Text></TouchableOpacity>
       <SectionTitle label="FEATURED PROJECT" title="Recommended for you" />
       <SuprabathamCard />
-      <SectionTitle label="OUR SERVICES" title="More than property search" />
+      <SectionTitle label="OUR SERVICES" title="Interiors, movers and legal advice" />
       <View style={styles.quickLinks}>
-        {["Property Services", "Packers & Movers", "Interiors"].map((x) => (
-          <TouchableOpacity key={x} style={styles.quickLink} onPress={() => setTab(x === "Packers & Movers" ? "PACKERS" : x === "Interiors" ? "INTERIORS" : "SERVICES")}>
-            <Text style={styles.quickLinkText}>{x}  ›</Text>
+        {["interior", "movers", "legal"].map((k) => (
+          <TouchableOpacity key={k} style={styles.quickLink} onPress={() => goSector(k)}>
+            <Text style={styles.quickLinkText}>{SECTORS[k].icon}  {SECTORS[k].label}  ›</Text>
           </TouchableOpacity>
         ))}
+        <TouchableOpacity style={styles.quickLink} onPress={() => setTab("SERVICES")}><Text style={styles.quickLinkText}>Property Services  ›</Text></TouchableOpacity>
       </View>
       <Text style={styles.disclaimerMini}>Verify property details, approvals, documents, pricing and availability independently before making a decision.</Text>
     </ScrollView>
@@ -305,16 +310,17 @@ function App() {
   const PropertyCard = (p) => (
     <View key={p.id} style={styles.listCard}>
       <TouchableOpacity onPress={() => setSelected(p)}>
-      <PropertyPhotos propertyId={p.id} cover />
-      <Text style={styles.projectTag}>{String(p.listing_status || "").replace("_", " ").toUpperCase()}</Text>
+      <PropertyPhotos propertyId={p.id} cover url={covers[p.id] ?? null} />
+      <Text style={styles.projectTag}>{sectorOf(p.category) === "property" ? String(p.listing_status || "").replace("_", " ").toUpperCase() : SECTORS[sectorOf(p.category)].label.toUpperCase()}</Text>
       <Text style={styles.cardTitle}>{p.title}</Text>
       <Text style={styles.muted}>{p.location_text}</Text>
       <Text style={styles.projectFacts}>{money(p.price)}{p.area_sqft ? "  •  " + p.area_sqft + " sq. ft." : ""}{p.bedrooms ? "  •  " + p.bedrooms + " BHK" : ""}</Text>
       <Text style={styles.projectTag}>VIEW DETAILS ›</Text>
       </TouchableOpacity>
       <View style={styles.actionRow}>
-        <TouchableOpacity style={styles.secondaryButton} onPress={() => enquire(p)}><Text style={styles.secondaryText}>ENQUIRE</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.secondaryButton} onPress={() => enquire(p)}><Text style={styles.secondaryText}>{SECTORS[sectorOf(p.category)].request}</Text></TouchableOpacity>
         {LocationButton(p)}
+        <TouchableOpacity style={styles.secondaryButton} onPress={() => open(mapSearchUrl(p))}><Text style={styles.secondaryText}>MAP</Text></TouchableOpacity>
       </View>
       {OwnerNumberButton(p)}
     </View>
@@ -331,32 +337,34 @@ function App() {
   );
 
   const PropertyPage = () => {
-    const showDemo = ["All", "Apartments"].includes(category) && mode !== "Rent" &&
+    const showDemo = sector === "property" && ["All", "Apartments"].includes(category) && mode !== "Rent" &&
       !maxPrice.trim() && searchWords(search).every((w) => "suprabatham apartments surya vamshi colony hayath nagar".includes(w));
     const list = results || [];
     return (
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        <SectionTitle label="PROPERTY SEARCH" title="Explore properties" />
+        <SectionTitle label={SECTORS[sector].label.toUpperCase()} title={sector === "property" ? "Explore properties" : "Find " + SECTORS[sector].label} />
+        <TouchableOpacity style={styles.outlineButton} onPress={() => setTab("ADD")}><Text style={styles.outlineButtonText}>＋  {SECTORS[sector].post.toUpperCase()}</Text></TouchableOpacity>
         <View style={styles.searchRow}>
           <TextInput style={[styles.input, styles.searchInput]} placeholder="Search by name or location" value={search} onChangeText={setSearch} returnKeyType="search" onSubmitEditing={runSearch} />
           <TouchableOpacity style={styles.searchBtn} onPress={runSearch}><Text style={styles.searchBtnText}>SEARCH</Text></TouchableOpacity>
         </View>
-        {Chips({ options: ["All", ...Object.keys(DB_CATS)], value: category, onPick: setCategory })}
-        {Chips({ options: ["Any", "Buy", "Rent"], value: mode, onPick: setMode })}
+        {sector === "property" ? Chips({ options: ["All", ...Object.keys(DB_CATS)], value: category, onPick: setCategory }) : null}
+        {sector === "property" ? Chips({ options: ["Any", "Buy", "Rent"], value: mode, onPick: setMode }) : null}
         <TextInput style={styles.input} placeholder="Maximum budget in ₹ (optional)" keyboardType="numeric" value={maxPrice} onChangeText={setMaxPrice} onSubmitEditing={runSearch} />
         {loading ? <ActivityIndicator color={BRAND} style={{ margin: 12 }} /> : null}
         {showDemo ? <SuprabathamCard /> : null}
         {list.map(PropertyCard)}
         {selected ? (
           <PropertyDetails property={selected} onClose={() => setSelected(null)}>
-            <TouchableOpacity style={styles.primaryButton} onPress={() => enquire(selected)}><Text style={styles.primaryButtonText}>ENQUIRE</Text></TouchableOpacity>
-            <View style={styles.actionRow}>{LocationButton(selected)}</View>
+            <TouchableOpacity style={styles.primaryButton} onPress={() => enquire(selected)}><Text style={styles.primaryButtonText}>{SECTORS[sectorOf(selected.category)].request}</Text></TouchableOpacity>
+            <View style={styles.actionRow}>{LocationButton(selected)}<TouchableOpacity style={styles.secondaryButton} onPress={() => open(mapSearchUrl(selected))}><Text style={styles.secondaryText}>VIEW ON MAP</Text></TouchableOpacity></View>
             {OwnerNumberButton(selected)}
+            <ApplyCode propertyId={selected.id} signedIn={Boolean(profile)} onNeedLogin={needLogin} />
           </PropertyDetails>
         ) : null}
         {!loading && !showDemo && !list.length ? (
           <View style={styles.emptyCard}>
-            <Text style={styles.emptyTitle}>No properties found</Text>
+            <Text style={styles.emptyTitle}>Nothing found</Text>
             <Text style={styles.muted}>{isSupabaseConfigured ? "Try different filters, or contact SSLR Properties." : "Online listings are not configured yet."}</Text>
             <TouchableOpacity style={styles.outlineButton} onPress={callNow}><Text style={styles.outlineButtonText}>CONTACT SSLR PROPERTIES</Text></TouchableOpacity>
           </View>
@@ -451,17 +459,18 @@ function App() {
 
   const AddPage = () => {
     if (!isSupabaseConfigured) return Gate("Listings not configured", "The Supabase keys are missing in this build. Add them in EAS environment variables and rebuild.");
-    if (!profile) return Gate("Sign in to post a property", "Create an account or sign in to submit your listing.", "SIGN IN / REGISTER", () => setTab("ACCOUNT"));
+    if (!profile) return Gate("Sign in to post a listing", "Create an account or sign in to submit your listing.", "SIGN IN / REGISTER", () => setTab("ACCOUNT"));
     return (
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
-        <SectionTitle label="NEW LISTING" title="Post your property" />
-        <TextInput style={styles.input} placeholder="Title * (e.g. 3 BHK flat in Hayath Nagar)" value={form.title} onChangeText={(v) => setF("title", v)} />
-        <TextInput style={styles.input} placeholder="Location * (area, city)" value={form.location} onChangeText={(v) => setF("location", v)} />
-        {Chips({ options: Object.keys(DB_CATS), value: form.category, onPick: (v) => setF("category", v) })}
-        {Chips({ options: ["Buy", "Rent"], value: form.mode, onPick: (v) => setF("mode", v) })}
-        <TextInput style={styles.input} placeholder="Price in ₹" keyboardType="numeric" value={form.price} onChangeText={(v) => setF("price", v)} />
-        <TextInput style={styles.input} placeholder="Area (sq. ft.)" keyboardType="numeric" value={form.area} onChangeText={(v) => setF("area", v)} />
-        <TextInput style={styles.input} placeholder="Bedrooms" keyboardType="numeric" value={form.beds} onChangeText={(v) => setF("beds", v)} />
+        <SectionTitle label="NEW LISTING" title={SECTORS[sector].post} />
+        {Chips({ options: Object.values(SECTORS).map((s) => s.label), value: SECTORS[sector].label, onPick: (l) => setSector(Object.keys(SECTORS).find((k) => SECTORS[k].label === l)) })}
+        <TextInput style={styles.input} placeholder={sector === "property" ? "Title * (e.g. 3 BHK flat in Hayath Nagar)" : "Service name *"} value={form.title} onChangeText={(v) => setF("title", v)} />
+        <TextInput style={styles.input} placeholder={sector === "property" ? "Location * (area, city)" : "Service area * (area, city)"} value={form.location} onChangeText={(v) => setF("location", v)} />
+        {sector === "property" ? Chips({ options: Object.keys(DB_CATS), value: form.category, onPick: (v) => setF("category", v) }) : null}
+        {sector === "property" ? Chips({ options: ["Buy", "Rent"], value: form.mode, onPick: (v) => setF("mode", v) }) : null}
+        <TextInput style={styles.input} placeholder={sector === "property" ? "Price in ₹" : "Starting price in ₹"} keyboardType="numeric" value={form.price} onChangeText={(v) => setF("price", v)} />
+        {sector === "property" ? <TextInput style={styles.input} placeholder="Area (sq. ft.)" keyboardType="numeric" value={form.area} onChangeText={(v) => setF("area", v)} /> : null}
+        {sector === "property" ? <TextInput style={styles.input} placeholder="Bedrooms" keyboardType="numeric" value={form.beds} onChangeText={(v) => setF("beds", v)} /> : null}
         <TextInput style={[styles.input, styles.messageInput]} placeholder="Description (optional)" value={form.description} onChangeText={(v) => setF("description", v)} multiline />
         <PhotoPicker photos={photos} onChange={setPhotos} />
         <TouchableOpacity style={styles.primaryButton} disabled={busy} onPress={submitListing}><Text style={styles.primaryButtonText}>{busy ? "PLEASE WAIT…" : "SUBMIT FOR APPROVAL"}</Text></TouchableOpacity>
@@ -487,6 +496,7 @@ function App() {
           <TouchableOpacity style={styles.outlineButton} onPress={doLogout}><Text style={styles.outlineButtonText}>SIGN OUT</Text></TouchableOpacity>
           <MyContactRequests />
           <MyActivity />
+          <FeedbackForm />
           <MyListings />
         </View>
       ) : (

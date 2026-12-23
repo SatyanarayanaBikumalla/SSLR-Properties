@@ -7,7 +7,7 @@ export default function Chips({ options, value, onPick }) {
     <View style={[styles.row, { flexWrap: "wrap" }]}>
       {options.map((o) => (
         <TouchableOpacity key={o} style={[styles.chip, value === o && styles.chipActive]} onPress={() => onPick(o)}>
-          <Text style={[styles.chipText, value === o && styles.chipTextActive]}>{o.toUpperCase()}</Text>
+          <Text style={[styles.chipText, value === o && styles.chipTextActive]}>{o.replace(/_/g, " ").toUpperCase()}</Text>
         </TouchableOpacity>
       ))}
     </View>

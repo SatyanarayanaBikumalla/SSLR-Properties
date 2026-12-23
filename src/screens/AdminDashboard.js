@@ -5,12 +5,14 @@ import AdminContactRequests from "./AdminContactRequests";
 import AdminLocationRequests from "./AdminLocationRequests";
 import AdminEnquiries from "./AdminEnquiries";
 import AdminProperties from "./AdminProperties";
+import AdminPromos from "./AdminPromos";
+import AdminFeedback from "./AdminFeedback";
 import styles from "./listingStyles";
 
 export default function AdminDashboard({ onChanged }) {
   const [section, setSection] = useState("listings");
   const sections = [
-    ["listings", "APPROVALS"], ["requests", "NUMBERS"], ["locations", "LOCATIONS"], ["enquiries", "ENQUIRIES"], ["all", "ALL PROPERTIES"],
+    ["listings", "APPROVALS"], ["requests", "NUMBERS"], ["locations", "LOCATIONS"], ["enquiries", "ENQUIRIES"], ["all", "ALL LISTINGS"], ["promos", "PROMO CODES"], ["feedback", "FEEDBACK"],
   ];
   return (
     <View style={{ flex: 1 }}>
@@ -26,6 +28,8 @@ export default function AdminDashboard({ onChanged }) {
       {section === "locations" ? <AdminLocationRequests onChanged={onChanged} /> : null}
       {section === "enquiries" ? <AdminEnquiries /> : null}
       {section === "all" ? <AdminProperties /> : null}
+      {section === "promos" ? <AdminPromos /> : null}
+      {section === "feedback" ? <AdminFeedback /> : null}
     </View>
   );
 }

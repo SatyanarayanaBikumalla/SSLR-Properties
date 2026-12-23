@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Alert, Image, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { getPropertyForEdit, removePropertyImage, updateProperty, uploadPropertyImages } from "../services/propertyImages";
+import { SERVICE_CATEGORIES } from "../config/sectors";
 import Chips from "./Chips";
 import PhotoPicker from "./PhotoPicker";
 import styles from "../styles/componentStyles";
@@ -26,6 +27,7 @@ export default function EditProperty({ propertyId, isAdmin, onClose }) {
     }).catch((e) => { Alert.alert("Error", e.message); onClose(); });
   }, [propertyId]);
 
+  const service = form && SERVICE_CATEGORIES.includes(form.category);
   const kept = images.filter((i) => !removed.includes(i.id));
   const save = async () => {
     if (!form.title.trim() || !form.location_text.trim()) return Alert.alert("Details required", "Title and location are required.");
@@ -58,7 +60,7 @@ export default function EditProperty({ propertyId, isAdmin, onClose }) {
         {!form ? <Text style={shared.muted}>Loading…</Text> : (
           <View>
             {!isAdmin ? <Text style={shared.reason}>Saving hides the listing until Admin approves it again.</Text> : null}
-            {FIELDS.map(([key, name]) => (
+            {FIELDS.filter(([key]) => !service || !["area_sqft", "bedrooms"].includes(key)).map(([key, name]) => (
               <View key={key}>
                 <Text style={shared.muted}>{name}</Text>
                 <TextInput style={shared.input} value={form[key]} multiline={key === "description"}
@@ -66,9 +68,9 @@ export default function EditProperty({ propertyId, isAdmin, onClose }) {
                   onChangeText={(v) => setForm((f) => ({ ...f, [key]: v }))} />
               </View>
             ))}
-            <Chips options={CATEGORIES} value={form.category} onPick={(category) => setForm((f) => ({ ...f, category }))} />
-            <Chips options={Object.keys(MODES)} value={form.listing_status === "for_rent" ? "rent" : "sale"}
-              onPick={(m) => setForm((f) => ({ ...f, listing_status: MODES[m] }))} />
+            {service ? null : <Chips options={CATEGORIES} value={form.category} onPick={(category) => setForm((f) => ({ ...f, category }))} />}
+            {service ? null : <Chips options={Object.keys(MODES)} value={form.listing_status === "for_rent" ? "rent" : "sale"}
+              onPick={(m) => setForm((f) => ({ ...f, listing_status: MODES[m] }))} />}
             <Text style={shared.title}>Property photos (tap a photo to remove it)</Text>
             <View style={styles.wrap}>
               {kept.map((i) => (

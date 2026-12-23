@@ -1,8 +1,10 @@
 import { StyleSheet } from "react-native";
 
+import { SERVICE_CATEGORIES } from "../config/sectors";
+
 export const listingFacts = (p) => [
   String(p.category || "").replace(/_/g, " "),
-  p.listing_status === "for_rent" ? "for rent" : "for sale",
+  SERVICE_CATEGORIES.includes(p.category) ? null : p.listing_status === "for_rent" ? "for rent" : "for sale",
   p.price ? "₹" + Number(p.price).toLocaleString("en-IN") : "Price on request",
   p.area_sqft ? p.area_sqft + " sq. ft." : null,
   p.bedrooms ? p.bedrooms + " BHK" : null,

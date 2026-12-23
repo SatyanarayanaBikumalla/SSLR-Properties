@@ -2,13 +2,16 @@ import React, { useEffect, useState } from "react";
 import { ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { getAdminPropertyContacts } from "../services/propertyImages";
 import { label, open } from "./shared";
+import EditProperty from "../components/EditProperty";
 import styles from "./listingStyles";
 
 export default function AdminProperties() {
   const [items, setItems] = useState(null);
+  const [editing, setEditing] = useState(null);
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
-  useEffect(() => { getAdminPropertyContacts().then(setItems).catch((e) => setError(e.message)); }, []);
+  const load = () => getAdminPropertyContacts().then(setItems).catch((e) => setError(e.message));
+  useEffect(() => { load(); }, []);
   const q = query.trim().toLowerCase();
   const list = (items || []).filter((p) => [p.title, p.location_text, p.owner_name, p.owner_phone].join(" ").toLowerCase().includes(q));
   return (
@@ -23,8 +26,10 @@ export default function AdminProperties() {
           <Text style={styles.muted}>{p.location_text}</Text>
           <TouchableOpacity onPress={() => open(`tel:${p.owner_phone}`)}><Text style={styles.facts}>{p.owner_name}  •  {p.owner_phone || "No number"}</Text></TouchableOpacity>
           <TouchableOpacity onPress={() => open(`mailto:${p.owner_email}`)}><Text style={styles.facts}>{p.owner_email}</Text></TouchableOpacity>
+          <TouchableOpacity style={styles.chip} onPress={() => setEditing(p.id)}><Text style={styles.chipText}>✎ EDIT</Text></TouchableOpacity>
         </View>
       ))}
+      {editing ? <EditProperty propertyId={editing} isAdmin onClose={(changed) => { setEditing(null); if (changed) load(); }} /> : null}
     </ScrollView>
   );
 }

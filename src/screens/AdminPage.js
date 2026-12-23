@@ -3,6 +3,7 @@ import { Alert, RefreshControl, ScrollView, Text, TextInput, TouchableOpacity, V
 import { getPropertiesForReview, reviewProperty } from "../services/sslrApi";
 import Chips from "../components/Chips";
 import PropertyPhotos from "../components/PropertyPhotos";
+import EditProperty from "../components/EditProperty";
 import styles, { listingFacts } from "./listingStyles";
 
 const STATUSES = ["pending", "approved", "rejected"];
@@ -10,6 +11,7 @@ const STATUSES = ["pending", "approved", "rejected"];
 export default function AdminPage() {
   const [status, setStatus] = useState("pending");
   const [items, setItems] = useState([]);
+  const [editing, setEditing] = useState(null);
   const [reasons, setReasons] = useState({});
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
@@ -50,7 +52,8 @@ export default function AdminPage() {
       {!loading && !items.length ? <Text style={styles.muted}>No {status} listings.</Text> : null}
       {items.map((p) => (
         <View key={p.id} style={styles.card}>
-          <PropertyPhotos propertyId={p.id} />
+          <PropertyPhotos key={p.updated_at} propertyId={p.id} />
+          <TouchableOpacity style={styles.chip} onPress={() => setEditing(p.id)}><Text style={styles.chipText}>✎ EDIT</Text></TouchableOpacity>
           <Text style={styles.title}>{p.title}</Text>
           <Text style={styles.muted}>{p.location_text}</Text>
           <Text style={styles.facts}>{listingFacts(p)}</Text>
@@ -75,6 +78,7 @@ export default function AdminPage() {
           </View>
         </View>
       ))}
+      {editing ? <EditProperty propertyId={editing} isAdmin onClose={(changed) => { setEditing(null); if (changed) load(); }} /> : null}
     </ScrollView>
   );
 }

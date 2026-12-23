@@ -59,7 +59,7 @@ export async function searchPublishedProperties({ categories, location, maxPrice
     query = query.or(['title', 'location_text', 'description'].map((c) => `${c}.ilike."%${word}%"`).join(','));
   }
   if (maxPrice) query = query.lte('price', maxPrice);
-  const { data, error } = await query.order('created_at', { ascending: false });
+  const { data, error } = await query.order('created_at', { ascending: false }).limit(60);
   if (error) throw error;
   return data;
 }
@@ -102,6 +102,10 @@ export async function updateMyProperty(propertyId, changes) {
 export async function createEnquiry({ propertyId, message }) {
   // customer_id is NOT NULL with no default in the schema, so it must be sent.
   const customerId = await currentUserId();
+  // Asking twice about the same listing returns the first enquiry instead of creating a duplicate.
+  const existing = await requireSupabase().from('enquiries').select('*').eq('property_id', propertyId).eq('customer_id', customerId).limit(1);
+  if (existing.error) throw existing.error;
+  if (existing.data.length) return existing.data[0];
   const { data, error } = await requireSupabase().from('enquiries').insert({ property_id: propertyId, customer_id: customerId, message }).select().single();
   if (error) throw error;
   return data;
@@ -219,7 +223,7 @@ export async function reviewLocationRequest(id, status, coords) {
 // Row Level Security returns all enquiries to Admin; customerOnly limits to the signed-in user's own.
 export async function getEnquiries({ customerOnly } = {}) {
   let query = requireSupabase().from('enquiries')
-    .select('*, property:properties(title), customer:profiles!enquiries_customer_id_fkey(full_name, phone), events:enquiry_events(status, created_at)')
+    .select('*, property:properties(title, price, owner:profiles!properties_owner_id_fkey(full_name, phone)), customer:profiles!enquiries_customer_id_fkey(full_name, phone), events:enquiry_events(status, created_at)')
     .order('created_at', { ascending: false });
   if (customerOnly) query = query.eq('customer_id', await currentUserId());
   const { data, error } = await query;
@@ -228,4 +232,64 @@ export async function getEnquiries({ customerOnly } = {}) {
     ...e,
     status: [...(e.events || [])].sort((a, b) => b.created_at.localeCompare(a.created_at))[0]?.status || 'new',
   }));
+}
+
+// Promo codes
+export async function applyPromoCode(code, propertyId) {
+  const { data, error } = await requireSupabase().rpc('apply_promo_code', { p_code: code, p_property: propertyId });
+  if (error) throw error;
+  return data;
+}
+export async function getMyRedemptions() {
+  const customerId = await currentUserId();
+  const { data, error } = await requireSupabase().from('promo_redemptions')
+    .select('*, property:properties(title)').eq('customer_id', customerId).order('created_at', { ascending: false });
+  if (error) throw error;
+  return data;
+}
+export async function getPromoCodes() {
+  const { data, error } = await requireSupabase().from('promo_codes').select('*').order('created_at', { ascending: false });
+  if (error) throw error;
+  return data;
+}
+export async function createPromoCode({ code, discount, commission }) {
+  const { error } = await requireSupabase().from('promo_codes')
+    .insert({ code: code.trim().toUpperCase(), discount_percent: discount, commission_percent: commission });
+  if (error) throw error;
+}
+export async function setPromoActive(code, isActive) {
+  const { error } = await requireSupabase().from('promo_codes').update({ is_active: isActive }).eq('code', code);
+  if (error) throw error;
+}
+export async function getRedemptions() {
+  const { data, error } = await requireSupabase().from('promo_redemptions')
+    .select('*, property:properties(title), customer:profiles!promo_redemptions_customer_id_fkey(full_name, phone)')
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return data;
+}
+export async function completeRedemption(id, amount) {
+  const { error } = await requireSupabase().rpc('complete_promo_redemption', { p_id: id, p_amount: amount });
+  if (error) throw error;
+}
+
+// Feedback
+export async function sendFeedback(rating, message) {
+  const { error } = await requireSupabase().from('feedback').insert({ rating, message });
+  if (error) throw error;
+}
+export async function getFeedback() {
+  const { data, error } = await requireSupabase().from('feedback')
+    .select('*, user:profiles!feedback_user_id_fkey(full_name, phone, role)').order('created_at', { ascending: false });
+  if (error) throw error;
+  return data;
+}
+
+// Admin: share the owner's contact with the person who enquired (uses the request the enquiry created).
+export async function shareOwnerContact(propertyId, customerId) {
+  const { data, error } = await requireSupabase().from('owner_contact_requests').select('id')
+    .eq('property_id', propertyId).eq('customer_id', customerId).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('No contact request exists for this enquiry. The customer may need to add a mobile number.');
+  await reviewContactRequest(data.id, 'shared');
 }
