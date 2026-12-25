@@ -8,7 +8,7 @@ import {
   registerUser, loginUser, logoutUser, getMyProfile, searchPublishedProperties,
   submitProperty, createEnquiry, requestExactLocation, searchWords,
   requestOwnerNumber, getMyContactRequests, countPendingContactRequests, updateMyPhone, isValidPhone,
-  getMyLocationRequests
+  getMyLocationRequests, closeMyRequests
 } from "./src/services/sslrApi";
 import AdminDashboard from "./src/screens/AdminDashboard";
 import styles from "./src/styles/appStyles";
@@ -70,6 +70,8 @@ function App() {
   const [selected, setSelected] = useState(null);
   const [sector, setSector] = useState("property");
   const [covers, setCovers] = useState({});
+  const [bhk, setBhk] = useState("Any");
+  const [minPrice, setMinPrice] = useState("");
   const [want, setWant] = useState("Available");
   const blocked = Boolean(profile) && profile.is_active === false;
   const blockedAlert = () => Alert.alert("Account blocked", "Your account is blocked. Please contact SSLR Properties.");
@@ -79,14 +81,23 @@ function App() {
   const fail = (e) => Alert.alert("Error", (e && e.message) || "Something went wrong. Please try again.");
 
   useEffect(() => { if (isSupabaseConfigured) getMyProfile().then(setProfile).catch(() => {}); }, []);
-  useEffect(() => { if (tab === "PROPERTY") runSearch(); }, [tab, category, mode, sector, want]);
+  useEffect(() => { if (tab === "PROPERTY") runSearch(); }, [tab, category, mode, sector, want, bhk]);
   // Re-read the profile on Account, so a newly granted Admin role appears without signing out.
   useEffect(() => { if (tab === "ACCOUNT" && profile) getMyProfile().then(setProfile).catch(() => {}); }, [tab]);
-  useEffect(() => { if (tab === "PROPERTY" && profile) loadContactRequests(); }, [tab, profile?.id]);
+  useEffect(() => { if ((tab === "PROPERTY" || tab === "ACCOUNT") && profile) loadContactRequests(); }, [tab, profile?.id]);
   const loadContactRequests = () => {
     getMyContactRequests().then(setContactRequests).catch(() => {});
     getMyLocationRequests().then(setLocationRequests).catch(() => {});
   };
+  const closeShared = async () => {
+    const ids = (list) => list.filter((r) => r.status !== "pending").map((r) => r.id);
+    const contacts = ids(contactRequests), locations = ids(locationRequests);
+    if (!contacts.length && !locations.length) return;
+    await closeMyRequests(contacts, locations);
+    setContactRequests((l) => l.filter((r) => r.status === "pending"));
+    setLocationRequests((l) => l.filter((r) => r.status === "pending"));
+  };
+  useEffect(() => { if (tab === "HOME" && profile) closeShared().catch(() => {}); }, [tab]);
   const loadPending = () => countPendingContactRequests().then(setPendingRequests).catch(() => {});
   useEffect(() => { if (isAdmin) loadPending(); }, [tab, isAdmin]);
 
@@ -97,7 +108,8 @@ function App() {
     if (profile) loadContactRequests();
     try {
       const data = await searchPublishedProperties({
-        categories: searchCategories(sector, category), location: search, maxPrice: parseBudget(maxPrice),
+        categories: searchCategories(sector, category), location: search, maxPrice: parseBudget(maxPrice), minPrice: parseBudget(minPrice), includeSold: isAdmin,
+        bhk: sector === "property" ? parseInt(bhk, 10) || undefined : undefined,
         offerType: want === "Wanted" ? "need" : "offer",
         listingStatus: sector !== "property" ? undefined : mode === "Buy" ? "for_sale" : mode === "Rent" ? "for_rent" : undefined,
       });
@@ -110,7 +122,7 @@ function App() {
   };
 
   // A search from Home looks across everything, not the filters left over from last time.
-  const searchFromHome = () => { setSector("property"); setCategory("All"); setMode("Any"); setMaxPrice(""); setTab("PROPERTY"); };
+  const searchFromHome = () => { setSector("property"); setCategory("All"); setMode("Any"); setTab("PROPERTY"); };
 
   const needLogin = () => { Alert.alert("Sign in required", "Please sign in or register first."); setTab("ACCOUNT"); };
   const enquire = (p) => {
@@ -158,7 +170,7 @@ function App() {
       setTab("HOME");
     } catch (e) { fail(e); } finally { setBusy(false); }
   };
-  const doLogout = () => logoutUser().then(() => { setProfile(null); setContactRequests([]); setLocationRequests([]); setPhotos([]); setPendingRequests(0); setNewPhone(""); setTab("ACCOUNT"); }).catch(fail);
+  const doLogout = () => closeShared().catch(() => {}).then(logoutUser).then(() => { setProfile(null); setContactRequests([]); setLocationRequests([]); setPhotos([]); setPendingRequests(0); setNewPhone(""); setTab("ACCOUNT"); }).catch(fail);
   const submitListing = async () => {
     if (blocked) return blockedAlert();
     if (!form.title.trim() || !form.location.trim()) return Alert.alert("Details required", "Title and location are required.");
@@ -209,7 +221,7 @@ function App() {
     .catch(() => Alert.alert("Email unavailable", "Please configure the contact email."));
 
   const goSector = (key, categoryName = "All", listingMode = "Any") => {
-    setSector(key); setCategory(categoryName); setMode(listingMode); setMaxPrice(""); setSearch(""); setTab("PROPERTY");
+    setSector(key); setCategory(categoryName); setMode(listingMode); setMaxPrice(""); setMinPrice(""); setBhk("Any"); setSearch(""); setTab("PROPERTY");
   };
   const goToProperty = (item) => {
     setSector("property");
@@ -262,6 +274,14 @@ function App() {
           <TextInput style={[styles.input, styles.searchInput]} placeholder="Location or property name" value={search} onChangeText={setSearch} returnKeyType="search" onSubmitEditing={searchFromHome} />
           <TouchableOpacity style={styles.searchBtn} onPress={searchFromHome}><Text style={styles.searchBtnText}>SEARCH</Text></TouchableOpacity>
         </View>
+        <View style={styles.filterRow}>
+          {["Any", "1 BHK", "2 BHK", "3 BHK", "4+ BHK"].map((o) => (
+            <TouchableOpacity key={o} style={[styles.filterChip, bhk === o && styles.filterChipActive]} onPress={() => setBhk(o)}>
+              <Text style={[styles.filterText, bhk === o && styles.filterTextActive]}>{o}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        <TextInput style={styles.input} placeholder="Budget in ₹ (e.g. 50 lakh)" value={maxPrice} onChangeText={setMaxPrice} onSubmitEditing={searchFromHome} />
       </View>
       <TouchableOpacity style={styles.outlineButton} onPress={() => { setSector("property"); setTab("ADD"); }}><Text style={styles.outlineButtonText}>＋  POST YOUR PROPERTY/SERVICE</Text></TouchableOpacity>
       <SectionTitle label="EXPLORE" title="Find properties by category" />
@@ -271,15 +291,24 @@ function App() {
       <TouchableOpacity style={styles.outlineButton} onPress={() => goSector("property", "Independent Houses", "Rent")}><Text style={styles.outlineButtonText}>RENT HOUSES  ›</Text></TouchableOpacity>
       <SectionTitle label="FEATURED PROJECT" title="Recommended for you" />
       <SuprabathamCard />
-      <SectionTitle label="OUR SERVICES" title="Interiors, movers and legal advice" />
-      <View style={styles.quickLinks}>
-        {["interior", "movers", "legal"].map((k) => (
-          <TouchableOpacity key={k} style={styles.quickLink} onPress={() => goSector(k)}>
-            <Text style={styles.quickLinkText}>{SECTORS[k].icon}  {SECTORS[k].label}  ›</Text>
-          </TouchableOpacity>
-        ))}
-        <TouchableOpacity style={styles.quickLink} onPress={() => setTab("SERVICES")}><Text style={styles.quickLinkText}>Property Services  ›</Text></TouchableOpacity>
-      </View>
+      {Object.entries({
+        legal: ["Document verification", "Registration help", "Property legal advice", "Agreements"],
+        interior: ["Full home interiors", "Modular kitchen", "Wardrobes", "False ceiling"],
+        movers: ["House shifting", "Office shifting", "Packing", "Vehicle transport"],
+      }).map(([key, list]) => (
+        <View key={key}>
+          <SectionTitle label={SECTORS[key].label.toUpperCase()} title={"Explore " + SECTORS[key].label} />
+          <View style={styles.categoryGrid}>
+            {list.map((title) => (
+              <TouchableOpacity key={title} style={styles.categoryCard} onPress={() => goSector(key)}>
+                <Text style={styles.categoryIcon}>{SECTORS[key].icon}</Text>
+                <Text style={styles.categoryTitle}>{title}</Text>
+                <Text style={styles.muted}>{SECTORS[key].subtitle}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+      ))}
       <Text style={styles.disclaimerMini}>Verify property details, approvals, documents, pricing and availability independently before making a decision.</Text>
     </ScrollView>
   );
@@ -344,7 +373,7 @@ function App() {
 
   const PropertyPage = () => {
     const showDemo = sector === "property" && ["All", "Apartments"].includes(category) && mode !== "Rent" &&
-      !maxPrice.trim() && searchWords(search).every((w) => "suprabatham apartments surya vamshi colony hayath nagar".includes(w));
+      !maxPrice.trim() && !minPrice.trim() && bhk === "Any" && searchWords(search).every((w) => "suprabatham apartments surya vamshi colony hayath nagar".includes(w));
     const list = results || [];
     return (
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -356,7 +385,9 @@ function App() {
         </View>
         {sector === "property" ? Chips({ options: ["All", ...Object.keys(DB_CATS)], value: category, onPick: setCategory }) : null}
         {sector === "property" ? Chips({ options: ["Any", "Buy", "Rent"], value: mode, onPick: setMode }) : null}
+        {sector === "property" ? Chips({ options: ["Any", "1 BHK", "2 BHK", "3 BHK", "4+ BHK"], value: bhk, onPick: setBhk }) : null}
         {Chips({ options: ["Available", "Wanted"], value: want, onPick: setWant })}
+        <TextInput style={styles.input} placeholder="Minimum price (optional)" value={minPrice} onChangeText={setMinPrice} onSubmitEditing={runSearch} />
         <TextInput style={styles.input} placeholder="Maximum budget in ₹ (optional)" keyboardType="numeric" value={maxPrice} onChangeText={setMaxPrice} onSubmitEditing={runSearch} />
         {loading ? <ActivityIndicator color={BRAND} style={{ margin: 12 }} /> : null}
         {showDemo ? <SuprabathamCard /> : null}

@@ -4,6 +4,7 @@ import { getAdminPropertyContacts } from "../services/propertyImages";
 import { label, open } from "./shared";
 import EditProperty from "../components/EditProperty";
 import DangerActions from "../components/DangerActions";
+import { setSold, getListingStatuses } from "../services/sslrApi";
 import styles from "./listingStyles";
 
 export default function AdminProperties() {
@@ -11,6 +12,9 @@ export default function AdminProperties() {
   const [editing, setEditing] = useState(null);
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
+  const [sale, setSale] = useState({});
+  const loadSale = () => getListingStatuses().then(setSale).catch((e) => setError(e.message));
+  useEffect(() => { loadSale(); }, []);
   const load = () => getAdminPropertyContacts().then(setItems).catch((e) => setError(e.message));
   useEffect(() => { load(); }, []);
   const q = query.trim().toLowerCase();
@@ -28,6 +32,9 @@ export default function AdminProperties() {
           <TouchableOpacity onPress={() => open(`tel:${p.owner_phone}`)}><Text style={styles.facts}>{p.owner_name}  •  {p.owner_phone || "No number"}</Text></TouchableOpacity>
           <TouchableOpacity onPress={() => open(`mailto:${p.owner_email}`)}><Text style={styles.facts}>{p.owner_email}</Text></TouchableOpacity>
           <TouchableOpacity style={styles.chip} onPress={() => setEditing(p.id)}><Text style={styles.chipText}>✎ EDIT</Text></TouchableOpacity>
+          <TouchableOpacity style={styles.chip} onPress={() => setSold(p.id, sale[p.id] === "sold" ? "for_sale" : "sold").then(loadSale).catch((e) => setError(e.message))}>
+            <Text style={styles.chipText}>{sale[p.id] === "sold" ? "SOLD OUT • MARK AVAILABLE" : "MARK SOLD OUT"}</Text>
+          </TouchableOpacity>
           <DangerActions property={p} onChanged={load} />
         </View>
       ))}
