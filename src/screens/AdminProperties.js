@@ -32,9 +32,21 @@ export default function AdminProperties() {
           <TouchableOpacity onPress={() => open(`tel:${p.owner_phone}`)}><Text style={styles.facts}>{p.owner_name}  •  {p.owner_phone || "No number"}</Text></TouchableOpacity>
           <TouchableOpacity onPress={() => open(`mailto:${p.owner_email}`)}><Text style={styles.facts}>{p.owner_email}</Text></TouchableOpacity>
           <TouchableOpacity style={styles.chip} onPress={() => setEditing(p.id)}><Text style={styles.chipText}>✎ EDIT</Text></TouchableOpacity>
-          <TouchableOpacity style={styles.chip} onPress={() => setSold(p.id, sale[p.id] === "sold" ? "for_sale" : "sold").then(loadSale).catch((e) => setError(e.message))}>
-            <Text style={styles.chipText}>{sale[p.id] === "sold" ? "SOLD OUT • MARK AVAILABLE" : "MARK SOLD OUT"}</Text>
-          </TouchableOpacity>
+          {sale[p.id] ? (
+            <View style={styles.row}>
+              {[["IS AVAILABLE", false], ["SOLD", true]].map(([text, sold]) => {
+                const isSold = ["sold", "rented", "completed"].includes(sale[p.id]);
+                const rent = ["for_rent", "rented"].includes(sale[p.id]);
+                const next = sold ? (rent ? "rented" : "sold") : rent ? "for_rent" : "for_sale";
+                return (
+                  <TouchableOpacity key={text} accessibilityRole="checkbox" accessibilityState={{ checked: isSold === sold }} style={styles.chip} disabled={isSold === sold}
+                    onPress={() => setSold(p.id, next).then(loadSale).catch((e) => setError(e.message))}>
+                    <Text style={styles.chipText}>{isSold === sold ? "☑" : "☐"} {text}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          ) : null}
           <DangerActions property={p} onChanged={load} />
         </View>
       ))}

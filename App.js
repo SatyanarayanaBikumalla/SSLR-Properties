@@ -7,7 +7,7 @@ import { isSupabaseConfigured } from "./src/lib/supabase";
 import {
   registerUser, loginUser, logoutUser, getMyProfile, searchPublishedProperties,
   submitProperty, createEnquiry, requestExactLocation, searchWords,
-  requestOwnerNumber, getMyContactRequests, countPendingContactRequests, updateMyPhone, isValidPhone,
+  requestOwnerNumber, revealOwnerContact, getMyContactRequests, countPendingContactRequests, updateMyPhone, isValidPhone,
   getMyLocationRequests, closeMyRequests
 } from "./src/services/sslrApi";
 import AdminDashboard from "./src/screens/AdminDashboard";
@@ -110,8 +110,8 @@ function App() {
       const data = await searchPublishedProperties({
         categories: searchCategories(sector, category), location: search, maxPrice: parseBudget(maxPrice), minPrice: parseBudget(minPrice), includeSold: isAdmin,
         bhk: sector === "property" ? parseInt(bhk, 10) || undefined : undefined,
-        offerType: want === "Wanted" ? "need" : "offer",
-        listingStatus: sector !== "property" ? undefined : mode === "Buy" ? "for_sale" : mode === "Rent" ? "for_rent" : undefined,
+        offerType: sector === "property" && mode === "Sell" ? "need" : sector === "property" && mode === "Buy" ? "offer" : want === "Wanted" ? "need" : "offer",
+        listingStatus: sector !== "property" ? undefined : mode === "Buy" || mode === "Sell" ? "for_sale" : mode === "Rent" ? "for_rent" : undefined,
       });
       if (id === latestSearch.current) { setResults(data); getCoverUrls(data.map((p) => p.id)).then((c) => id === latestSearch.current && setCovers(c)).catch(() => setCovers({})); }
     } catch (e) {
@@ -122,15 +122,16 @@ function App() {
   };
 
   // A search from Home looks across everything, not the filters left over from last time.
-  const searchFromHome = () => { setSector("property"); setCategory("All"); setMode("Any"); setTab("PROPERTY"); };
+  const searchFromHome = () => { setSector("property"); setCategory("All"); setWant("Available"); setTab("PROPERTY"); };
 
   const needLogin = () => { Alert.alert("Sign in required", "Please sign in or register first."); setTab("ACCOUNT"); };
   const enquire = (p) => {
     if (!profile) return needLogin();
     if (blocked) return blockedAlert();
     if (p.owner_id === profile.id) return Alert.alert("Your listing", "You cannot enquire about your own listing.");
-    createEnquiry({ propertyId: p.id, message: "I am interested in " + p.title })
-      .then(() => Alert.alert("Enquiry sent", "Admin has your number and will share the owner's contact with you.")).catch(fail);
+    revealOwnerContact(p.id)
+      .then((r) => { loadContactRequests(); Alert.alert("Owner details", `${r.owner_name || "Owner"}\n${r.owner_phone}${r.owner_email ? "\n" + r.owner_email : ""}`); })
+      .catch(fail);
   };
   const askLocation = (p) => {
     if (!profile) return needLogin();
@@ -275,6 +276,13 @@ function App() {
           <TouchableOpacity style={styles.searchBtn} onPress={searchFromHome}><Text style={styles.searchBtnText}>SEARCH</Text></TouchableOpacity>
         </View>
         <View style={styles.filterRow}>
+          {["Any", "Buy", "Sell", "Rent"].map((o) => (
+            <TouchableOpacity key={o} style={[styles.filterChip, mode === o && styles.filterChipActive]} onPress={() => setMode(o)}>
+              <Text style={[styles.filterText, mode === o && styles.filterTextActive]}>{o}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        <View style={styles.filterRow}>
           {["Any", "1 BHK", "2 BHK", "3 BHK", "4+ BHK"].map((o) => (
             <TouchableOpacity key={o} style={[styles.filterChip, bhk === o && styles.filterChipActive]} onPress={() => setBhk(o)}>
               <Text style={[styles.filterText, bhk === o && styles.filterTextActive]}>{o}</Text>
@@ -318,28 +326,14 @@ function App() {
     const r = profile ? contactRequests.find((x) => x.property_id === p.id) : null;
     if (r?.status === "shared") return (
       <View>
+        <Text style={styles.cardTitle}>Owner: {r.owner_name}</Text>
         <TouchableOpacity style={styles.primaryButton} onPress={() => open(`tel:${r.owner_phone}`)}>
           <Text style={styles.primaryButtonText}>CALL OWNER: {r.owner_phone}</Text>
         </TouchableOpacity>
         {r.owner_email ? <TouchableOpacity style={styles.outlineButton} onPress={() => open(`mailto:${r.owner_email}`)}><Text style={styles.outlineButtonText}>{r.owner_email}</Text></TouchableOpacity> : null}
       </View>
     );
-    return (
-      <TouchableOpacity style={styles.outlineButton} disabled={Boolean(r)} onPress={() => askOwnerNumber(p)}>
-        <Text style={styles.outlineButtonText}>{!r ? "REQUEST CONTACT DETAILS" : r.status === "pending" ? "CONTACT DETAILS REQUESTED" : "CONTACT REQUEST DECLINED"}</Text>
-      </TouchableOpacity>
-    );
-  };
-
-  const LocationButton = (p) => {
-    const mine = profile ? locationRequests.filter((x) => x.property_id === p.id) : [];
-    const r = mine.find((x) => x.status === "shared") || mine[0];
-    const text = !r ? "EXACT LOCATION" : r.status === "shared" ? "OPEN MAP" : r.status === "pending" ? "LOCATION REQUESTED" : "LOCATION DECLINED";
-    return (
-      <TouchableOpacity style={styles.secondaryButton} disabled={Boolean(r) && r.status !== "shared"} onPress={() => r ? open(mapUrl(r)) : askLocation(p)}>
-        <Text style={styles.secondaryText}>{text}</Text>
-      </TouchableOpacity>
-    );
+    return null;
   };
 
   const PropertyCard = (p) => (
@@ -354,8 +348,6 @@ function App() {
       </TouchableOpacity>
       <View style={styles.actionRow}>
         <TouchableOpacity style={styles.secondaryButton} onPress={() => enquire(p)}><Text style={styles.secondaryText}>{SECTORS[sectorOf(p.category)].request}</Text></TouchableOpacity>
-        {LocationButton(p)}
-        <TouchableOpacity style={styles.secondaryButton} onPress={() => open(mapSearchUrl(p))}><Text style={styles.secondaryText}>MAP</Text></TouchableOpacity>
       </View>
       {OwnerNumberButton(p)}
     </View>
@@ -372,7 +364,7 @@ function App() {
   );
 
   const PropertyPage = () => {
-    const showDemo = sector === "property" && ["All", "Apartments"].includes(category) && mode !== "Rent" &&
+    const showDemo = sector === "property" && ["All", "Apartments"].includes(category) && mode !== "Rent" && mode !== "Sell" &&
       !maxPrice.trim() && !minPrice.trim() && bhk === "Any" && searchWords(search).every((w) => "suprabatham apartments surya vamshi colony hayath nagar".includes(w));
     const list = results || [];
     return (
@@ -384,9 +376,9 @@ function App() {
           <TouchableOpacity style={styles.searchBtn} onPress={runSearch}><Text style={styles.searchBtnText}>SEARCH</Text></TouchableOpacity>
         </View>
         {sector === "property" ? Chips({ options: ["All", ...Object.keys(DB_CATS)], value: category, onPick: setCategory }) : null}
-        {sector === "property" ? Chips({ options: ["Any", "Buy", "Rent"], value: mode, onPick: setMode }) : null}
+        {sector === "property" ? Chips({ options: ["Any", "Buy", "Sell", "Rent"], value: mode, onPick: setMode }) : null}
         {sector === "property" ? Chips({ options: ["Any", "1 BHK", "2 BHK", "3 BHK", "4+ BHK"], value: bhk, onPick: setBhk }) : null}
-        {Chips({ options: ["Available", "Wanted"], value: want, onPick: setWant })}
+        {sector === "property" && (mode === "Buy" || mode === "Sell") ? null : Chips({ options: ["Available", "Wanted"], value: want, onPick: setWant })}
         <TextInput style={styles.input} placeholder="Minimum price (optional)" value={minPrice} onChangeText={setMinPrice} onSubmitEditing={runSearch} />
         <TextInput style={styles.input} placeholder="Maximum budget in ₹ (optional)" keyboardType="numeric" value={maxPrice} onChangeText={setMaxPrice} onSubmitEditing={runSearch} />
         {loading ? <ActivityIndicator color={BRAND} style={{ margin: 12 }} /> : null}
@@ -395,7 +387,6 @@ function App() {
         {selected ? (
           <PropertyDetails property={selected} onClose={() => setSelected(null)}>
             <TouchableOpacity style={styles.primaryButton} onPress={() => enquire(selected)}><Text style={styles.primaryButtonText}>{SECTORS[sectorOf(selected.category)].request}</Text></TouchableOpacity>
-            <View style={styles.actionRow}>{LocationButton(selected)}<TouchableOpacity style={styles.secondaryButton} onPress={() => open(mapSearchUrl(selected))}><Text style={styles.secondaryText}>VIEW ON MAP</Text></TouchableOpacity></View>
             {OwnerNumberButton(selected)}
             <ApplyCode adminPhone={CONTACT_PHONE} propertyId={selected.id} signedIn={Boolean(profile)} onNeedLogin={needLogin} />
           </PropertyDetails>

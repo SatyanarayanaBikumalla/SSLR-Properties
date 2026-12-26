@@ -6,3 +6,6 @@
    - `supabase functions deploy send-sms --no-verify-jwt`
    - Database > Webhooks: for `owner_contact_requests` and `location_requests` (Insert, Update), POST to the function with header `x-webhook-secret`.
 3. Build the app again.
+
+## Update
+Run `supabase/011_instant_contact.sql` in the SQL Editor. Owner details are now shown without admin approval.

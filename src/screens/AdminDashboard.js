@@ -2,7 +2,6 @@ import React, { useState } from "react";
 import { Text, TouchableOpacity, View } from "react-native";
 import AdminPage from "./AdminPage";
 import AdminContactRequests from "./AdminContactRequests";
-import AdminLocationRequests from "./AdminLocationRequests";
 import AdminEnquiries from "./AdminEnquiries";
 import AdminProperties from "./AdminProperties";
 import AdminPromos from "./AdminPromos";
@@ -13,7 +12,7 @@ import styles from "./listingStyles";
 export default function AdminDashboard({ onChanged }) {
   const [section, setSection] = useState("listings");
   const sections = [
-    ["listings", "APPROVALS"], ["requests", "NUMBERS"], ["locations", "LOCATIONS"], ["enquiries", "ENQUIRIES"], ["all", "ALL LISTINGS"], ["promos", "PROMO CODES"], ["feedback", "FEEDBACK"], ["blocked", "BLOCKED"],
+    ["listings", "APPROVALS"], ["requests", "NUMBERS"], ["enquiries", "ENQUIRIES"], ["all", "ALL LISTINGS"], ["promos", "PROMO CODES"], ["feedback", "FEEDBACK"], ["blocked", "BLOCKED"],
   ];
   return (
     <View style={{ flex: 1 }}>
@@ -26,7 +25,6 @@ export default function AdminDashboard({ onChanged }) {
       </View>
       {section === "listings" ? <AdminPage /> : null}
       {section === "requests" ? <AdminContactRequests onChanged={onChanged} /> : null}
-      {section === "locations" ? <AdminLocationRequests onChanged={onChanged} /> : null}
       {section === "enquiries" ? <AdminEnquiries /> : null}
       {section === "all" ? <AdminProperties /> : null}
       {section === "promos" ? <AdminPromos /> : null}

@@ -335,3 +335,10 @@ export async function getListingStatuses() {
   if (error) throw error;
   return Object.fromEntries(data.map((p) => [p.id, p.listing_status]));
 }
+
+// Enquiry shows the owner's details at once, without Admin approval.
+export async function revealOwnerContact(propertyId) {
+  const { data, error } = await requireSupabase().rpc('reveal_owner_contact', { p_property: propertyId });
+  if (error) throw error;
+  return data;
+}
