@@ -63,7 +63,7 @@ export default function EditProperty({ propertyId, isAdmin, onClose }) {
             {FIELDS.filter(([key]) => !service || !["area_sqft", "bedrooms"].includes(key)).map(([key, name]) => (
               <View key={key}>
                 <Text style={shared.muted}>{name}</Text>
-                <TextInput style={shared.input} value={form[key]} multiline={key === "description"}
+                <TextInput placeholderTextColor="#7A857F" style={shared.input} value={form[key]} multiline={key === "description"}
                   keyboardType={NUMBERS.includes(key) ? "numeric" : "default"}
                   onChangeText={(v) => setForm((f) => ({ ...f, [key]: v }))} />
               </View>

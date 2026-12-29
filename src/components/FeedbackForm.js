@@ -22,7 +22,7 @@ export default function FeedbackForm() {
     <View>
       <Text style={[shared.heading, { marginTop: 22 }]}>Send feedback</Text>
       <Chips options={["1", "2", "3", "4", "5"]} value={rating} onPick={setRating} />
-      <TextInput style={shared.input} placeholder="Tell us about your experience" multiline value={message} onChangeText={setMessage} maxLength={1000} />
+      <TextInput placeholderTextColor="#7A857F" style={shared.input} placeholder="Tell us about your experience" multiline value={message} onChangeText={setMessage} maxLength={1000} />
       <TouchableOpacity style={shared.approve} disabled={busy} onPress={submit}><Text style={shared.approveText}>{busy ? "SENDING…" : "SEND FEEDBACK"}</Text></TouchableOpacity>
     </View>
   );

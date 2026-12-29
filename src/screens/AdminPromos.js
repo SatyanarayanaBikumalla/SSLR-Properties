@@ -29,9 +29,9 @@ export default function AdminPromos() {
   return (
     <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
       <Text style={styles.heading}>Promo codes</Text>
-      <TextInput style={styles.input} placeholder="New code, e.g. WELCOME10" autoCapitalize="characters" value={form.code} onChangeText={(v) => setForm((f) => ({ ...f, code: v }))} />
-      <TextInput style={styles.input} placeholder="Customer discount %" keyboardType="numeric" value={form.discount} onChangeText={(v) => setForm((f) => ({ ...f, discount: v }))} />
-      <TextInput style={styles.input} placeholder="Admin commission %" keyboardType="numeric" value={form.commission} onChangeText={(v) => setForm((f) => ({ ...f, commission: v }))} />
+      <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder="New code, e.g. WELCOME10" autoCapitalize="characters" value={form.code} onChangeText={(v) => setForm((f) => ({ ...f, code: v }))} />
+      <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder="Customer discount %" keyboardType="numeric" value={form.discount} onChangeText={(v) => setForm((f) => ({ ...f, discount: v }))} />
+      <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder="Admin commission %" keyboardType="numeric" value={form.commission} onChangeText={(v) => setForm((f) => ({ ...f, commission: v }))} />
       <TouchableOpacity style={styles.approve} onPress={create}><Text style={styles.approveText}>CREATE CODE</Text></TouchableOpacity>
       {codes.map((c) => (
         <View key={c.code} style={styles.card}>
@@ -52,7 +52,7 @@ export default function AdminPromos() {
             <Text style={styles.facts}>Deal {money(r.deal_amount)}  •  Discount {money(r.discount_amount)}  •  Your commission {money(r.commission_amount)}</Text>
           ) : (
             <View>
-              <TextInput style={styles.input} placeholder="Final deal amount in ₹" keyboardType="numeric" value={amounts[r.id] || ""} onChangeText={(v) => setAmounts((a) => ({ ...a, [r.id]: v }))} />
+              <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder="Final deal amount in ₹" keyboardType="numeric" value={amounts[r.id] || ""} onChangeText={(v) => setAmounts((a) => ({ ...a, [r.id]: v }))} />
               <TouchableOpacity style={styles.approve} onPress={() => complete(r)}><Text style={styles.approveText}>COMPLETE DEAL</Text></TouchableOpacity>
             </View>
           )}

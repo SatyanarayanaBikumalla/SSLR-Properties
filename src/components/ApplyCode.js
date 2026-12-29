@@ -35,7 +35,7 @@ export default function ApplyCode({ propertyId, signedIn, onNeedLogin, adminPhon
       {done ? <Text style={[shared.title, { color: "#1E7B34" }]}>{applied(done)}</Text> : (
         <View>
           <Text style={shared.muted}>Have a promo code? Enter it to get a discount on this service.</Text>
-          <TextInput style={shared.input} placeholder="Promo code" autoCapitalize="characters" value={code} onChangeText={setCode} />
+          <TextInput placeholderTextColor="#7A857F" style={shared.input} placeholder="Promo code" autoCapitalize="characters" value={code} onChangeText={setCode} />
           <View style={shared.row}>
             <TouchableOpacity style={shared.chip} disabled={busy} onPress={apply}><Text style={shared.chipText}>{busy ? "CHECKING…" : "APPLY CODE"}</Text></TouchableOpacity>
             <TouchableOpacity style={shared.chip} onPress={askAdmin}><Text style={shared.chipText}>CONTACT ADMIN FOR PROMO CODE</Text></TouchableOpacity>

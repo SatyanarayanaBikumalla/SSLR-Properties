@@ -22,7 +22,7 @@ export default function AdminProperties() {
   return (
     <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
       <Text style={styles.heading}>All properties</Text>
-      <TextInput style={styles.input} placeholder="Search property, place, owner or number" value={query} onChangeText={setQuery} />
+      <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder="Search property, place, owner or number" value={query} onChangeText={setQuery} />
       {error ? <Text style={styles.reason}>{error}</Text> : null}
       {list.map((p) => (
         <View key={p.id} style={styles.card}>

@@ -24,7 +24,7 @@ export default function DangerActions({ property, onChanged }) {
       </View>
       {asking ? (
         <View>
-          <TextInput style={shared.input} placeholder="Reason for blocking" value={reason} onChangeText={setReason} />
+          <TextInput placeholderTextColor="#7A857F" style={shared.input} placeholder="Reason for blocking" value={reason} onChangeText={setReason} />
           <TouchableOpacity style={shared.reject} onPress={block}><Text style={shared.rejectText}>CONFIRM BLOCK</Text></TouchableOpacity>
         </View>
       ) : null}

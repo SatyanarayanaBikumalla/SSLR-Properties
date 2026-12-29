@@ -72,7 +72,7 @@ export default function AdminContactRequests({ onChanged }) {
           </View>
           <Text style={styles.facts}>Owner: {r.property?.owner?.full_name || "Unknown"}</Text>
           {status === "shared" ? <Text style={styles.facts}>Shared number: {r.owner_phone}</Text> : (
-            <TextInput style={styles.input} placeholder="Owner mobile number" keyboardType="phone-pad"
+            <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder="Owner mobile number" keyboardType="phone-pad"
               value={numbers[r.id] ?? r.property?.owner?.phone ?? ""}
               onChangeText={(v) => setNumbers((n) => ({ ...n, [r.id]: v }))} />
           )}

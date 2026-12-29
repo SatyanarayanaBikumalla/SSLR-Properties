@@ -62,7 +62,7 @@ export default function AdminPage() {
           <Text style={styles.facts}>Posted by {p.owner?.full_name || "Unknown"}{p.owner?.phone ? "  •  " + p.owner.phone : ""}</Text>
           {p.rejection_reason ? <Text style={styles.reason}>Reason: {p.rejection_reason}</Text> : null}
           {status !== "rejected" ? (
-            <TextInput style={styles.input} placeholder="Rejection reason (optional)" value={reasons[p.id] || ""}
+            <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder="Rejection reason (optional)" value={reasons[p.id] || ""}
               onChangeText={(v) => setReasons((r) => ({ ...r, [p.id]: v }))} />
           ) : null}
           <View style={styles.row}>

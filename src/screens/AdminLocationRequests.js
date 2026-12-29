@@ -37,7 +37,7 @@ export default function AdminLocationRequests({ onChanged }) {
           {status === "shared" ? (
             <TouchableOpacity onPress={() => open(mapUrl(r))}><Text style={styles.facts}>Open shared location on map</Text></TouchableOpacity>
           ) : (
-            <TextInput style={styles.input} placeholder="Latitude, longitude" value={coords[r.id] || ""}
+            <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder="Latitude, longitude" value={coords[r.id] || ""}
               onChangeText={(v) => setCoords((c) => ({ ...c, [r.id]: v }))} />
           )}
           <View style={styles.row}>

@@ -1,14 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator, Alert, Image, Linking, Platform, ScrollView, Share, StatusBar, StyleSheet,
-  Text, TextInput, TouchableOpacity, View
-} from "react-native";
+  Text, TextInput, TouchableOpacity, View, Appearance } from "react-native";
 import { isSupabaseConfigured } from "./src/lib/supabase";
 import {
   registerUser, loginUser, logoutUser, getMyProfile, searchPublishedProperties,
   submitProperty, createEnquiry, requestExactLocation, searchWords,
   requestOwnerNumber, revealOwnerContact, getMyContactRequests, countPendingContactRequests, updateMyPhone, isValidPhone,
-  getMyLocationRequests, closeMyRequests
+  getMyLocationRequests, closeMyRequests, setSold
 } from "./src/services/sslrApi";
 import AdminDashboard from "./src/screens/AdminDashboard";
 import styles from "./src/styles/appStyles";
@@ -222,7 +221,7 @@ function App() {
     .catch(() => Alert.alert("Email unavailable", "Please configure the contact email."));
 
   const goSector = (key, categoryName = "All", listingMode = "Any") => {
-    setSector(key); setCategory(categoryName); setMode(listingMode); setMaxPrice(""); setMinPrice(""); setBhk("Any"); setSearch(""); setTab("PROPERTY");
+    setSector(key); setCategory(categoryName); setMode(listingMode); setWant("Available"); setSelected(null); setMaxPrice(""); setMinPrice(""); setBhk("Any"); setSearch(""); setTab("PROPERTY");
   };
   const goToProperty = (item) => {
     setSector("property");
@@ -272,7 +271,7 @@ function App() {
         <Text style={styles.heroTitle}>Find a place to call your own.</Text>
         <Text style={styles.heroSub}>Search for a home, plot or apartment that suits your needs.</Text>
         <View style={styles.searchRow}>
-          <TextInput style={[styles.input, styles.searchInput]} placeholder="Location or property name" value={search} onChangeText={setSearch} returnKeyType="search" onSubmitEditing={searchFromHome} />
+          <TextInput placeholderTextColor="#7A857F" style={[styles.input, styles.searchInput]} placeholder="Location or property name" value={search} onChangeText={setSearch} returnKeyType="search" onSubmitEditing={searchFromHome} />
           <TouchableOpacity style={styles.searchBtn} onPress={searchFromHome}><Text style={styles.searchBtnText}>SEARCH</Text></TouchableOpacity>
         </View>
         <View style={styles.filterRow}>
@@ -289,9 +288,19 @@ function App() {
             </TouchableOpacity>
           ))}
         </View>
-        <TextInput style={styles.input} placeholder="Budget in ₹ (e.g. 50 lakh)" value={maxPrice} onChangeText={setMaxPrice} onSubmitEditing={searchFromHome} />
+        <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder="Budget in ₹ (e.g. 50 lakh)" value={maxPrice} onChangeText={setMaxPrice} onSubmitEditing={searchFromHome} />
       </View>
       <TouchableOpacity style={styles.outlineButton} onPress={() => { setSector("property"); setTab("ADD"); }}><Text style={styles.outlineButtonText}>＋  POST YOUR PROPERTY/SERVICE</Text></TouchableOpacity>
+      <SectionTitle label="TO-LET" title="Homes and spaces for rent" />
+      <View style={styles.categoryGrid}>
+        {["Independent Houses", "Apartments", "Villas", "Commercial"].map((title) => (
+          <TouchableOpacity key={title} style={styles.categoryCard} onPress={() => goSector("property", title, "Rent")}>
+            <Text style={styles.categoryIcon}>⚿</Text>
+            <Text style={styles.categoryTitle}>{title}</Text>
+            <Text style={styles.muted}>For rent</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
       <SectionTitle label="EXPLORE" title="Find properties by category" />
       <View style={styles.categoryGrid}>
         {categories.map((item) => <CategoryCard key={item.title} item={item} />)}
@@ -350,6 +359,21 @@ function App() {
         <TouchableOpacity style={styles.secondaryButton} onPress={() => enquire(p)}><Text style={styles.secondaryText}>{SECTORS[sectorOf(p.category)].request}</Text></TouchableOpacity>
       </View>
       {OwnerNumberButton(p)}
+      {isAdmin && sectorOf(p.category) === "property" ? (
+        <View style={styles.filterRow}>
+          {[false, true].map((sold) => {
+            const rent = ["for_rent", "rented"].includes(p.listing_status);
+            const isSold = ["sold", "rented", "completed"].includes(p.listing_status);
+            const next = sold ? (rent ? "rented" : "sold") : rent ? "for_rent" : "for_sale";
+            return (
+              <TouchableOpacity key={String(sold)} accessibilityRole="checkbox" accessibilityState={{ checked: isSold === sold }} disabled={isSold === sold}
+                style={styles.filterChip} onPress={() => setSold(p.id, next).then(runSearch).catch((e) => Alert.alert("Error", e.message))}>
+                <Text style={styles.filterText}>{isSold === sold ? "☑" : "☐"} {sold ? (rent ? "RENTED" : "SOLD") : "IS AVAILABLE"}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      ) : null}
     </View>
   );
 
@@ -369,18 +393,18 @@ function App() {
     const list = results || [];
     return (
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        <SectionTitle label={SECTORS[sector].label.toUpperCase()} title={sector === "property" ? "Explore properties" : "Find " + SECTORS[sector].label} />
-        <TouchableOpacity style={styles.outlineButton} onPress={() => setTab("ADD")}><Text style={styles.outlineButtonText}>＋  {SECTORS[sector].post.toUpperCase()}</Text></TouchableOpacity>
+        <SectionTitle label={toLet ? "TO-LET" : SECTORS[sector].label.toUpperCase()} title={toLet ? "To-Let: homes and spaces for rent" : sector === "property" ? "Explore properties" : "Find " + SECTORS[sector].label} />
+        <TouchableOpacity style={styles.outlineButton} onPress={() => { if (toLet) setF("mode", "Rent out"); setTab("ADD"); }}><Text style={styles.outlineButtonText}>＋  {toLet ? "POST YOUR TO-LET" : SECTORS[sector].post.toUpperCase()}</Text></TouchableOpacity>
         <View style={styles.searchRow}>
-          <TextInput style={[styles.input, styles.searchInput]} placeholder="Search by name or location" value={search} onChangeText={setSearch} returnKeyType="search" onSubmitEditing={runSearch} />
+          <TextInput placeholderTextColor="#7A857F" style={[styles.input, styles.searchInput]} placeholder="Search by name or location" value={search} onChangeText={setSearch} returnKeyType="search" onSubmitEditing={runSearch} />
           <TouchableOpacity style={styles.searchBtn} onPress={runSearch}><Text style={styles.searchBtnText}>SEARCH</Text></TouchableOpacity>
         </View>
         {sector === "property" ? Chips({ options: ["All", ...Object.keys(DB_CATS)], value: category, onPick: setCategory }) : null}
-        {sector === "property" ? Chips({ options: ["Any", "Buy", "Sell", "Rent"], value: mode, onPick: setMode }) : null}
+        {sector === "property" && !toLet ? Chips({ options: ["Any", "Buy", "Sell", "Rent"], value: mode, onPick: setMode }) : null}
         {sector === "property" ? Chips({ options: ["Any", "1 BHK", "2 BHK", "3 BHK", "4+ BHK"], value: bhk, onPick: setBhk }) : null}
         {sector === "property" && (mode === "Buy" || mode === "Sell") ? null : Chips({ options: ["Available", "Wanted"], value: want, onPick: setWant })}
-        <TextInput style={styles.input} placeholder="Minimum price (optional)" value={minPrice} onChangeText={setMinPrice} onSubmitEditing={runSearch} />
-        <TextInput style={styles.input} placeholder="Maximum budget in ₹ (optional)" keyboardType="numeric" value={maxPrice} onChangeText={setMaxPrice} onSubmitEditing={runSearch} />
+        <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder="Minimum price (optional)" value={minPrice} onChangeText={setMinPrice} onSubmitEditing={runSearch} />
+        <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder="Maximum budget in ₹ (optional)" keyboardType="numeric" value={maxPrice} onChangeText={setMaxPrice} onSubmitEditing={runSearch} />
         {loading ? <ActivityIndicator color={BRAND} style={{ margin: 12 }} /> : null}
         {showDemo ? <SuprabathamCard /> : null}
         {list.map(PropertyCard)}
@@ -429,9 +453,9 @@ function App() {
         <Text style={styles.detailLine}>• Location: Surya Vamshi Colony, Hayath Nagar</Text>
       </View>
       <SectionTitle label="ENQUIRY" title="Interested in this project?" />
-      <TextInput style={styles.input} placeholder="Your name *" value={name} onChangeText={setName} />
-      <TextInput style={styles.input} placeholder="Mobile number *" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
-      <TextInput style={[styles.input, styles.messageInput]} placeholder="Your message (optional)" value={message} onChangeText={setMessage} multiline />
+      <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder="Your name *" value={name} onChangeText={setName} />
+      <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder="Mobile number *" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
+      <TextInput placeholderTextColor="#7A857F" style={[styles.input, styles.messageInput]} placeholder="Your message (optional)" value={message} onChangeText={setMessage} multiline />
       <TouchableOpacity style={styles.primaryButton} onPress={submitEnquiry}><Text style={styles.primaryButtonText}>SEND ENQUIRY ON WHATSAPP</Text></TouchableOpacity>
       <View style={styles.actionRow}>
         <TouchableOpacity style={styles.secondaryButton} onPress={callNow}><Text style={styles.secondaryText}>CALL US</Text></TouchableOpacity>
@@ -493,14 +517,14 @@ function App() {
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
         <SectionTitle label="NEW LISTING" title={SECTORS[sector].post} />
         {Chips({ options: Object.values(SECTORS).map((s) => s.label), value: SECTORS[sector].label, onPick: (l) => setSector(Object.keys(SECTORS).find((k) => SECTORS[k].label === l)) })}
-        <TextInput style={styles.input} placeholder={sector === "property" ? "Title * (e.g. 3 BHK flat in Hayath Nagar)" : "Service name *"} value={form.title} onChangeText={(v) => setF("title", v)} />
-        <TextInput style={styles.input} placeholder={sector === "property" ? "Location * (area, city)" : "Service area * (area, city)"} value={form.location} onChangeText={(v) => setF("location", v)} />
+        <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder={sector === "property" ? "Title * (e.g. 3 BHK flat in Hayath Nagar)" : "Service name *"} value={form.title} onChangeText={(v) => setF("title", v)} />
+        <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder={sector === "property" ? "Location * (area, city)" : "Service area * (area, city)"} value={form.location} onChangeText={(v) => setF("location", v)} />
         {sector === "property" ? Chips({ options: Object.keys(DB_CATS), value: form.category, onPick: (v) => setF("category", v) }) : null}
         {Chips({ options: Object.keys(postOptions(sector)), value: resolvePost(sector, form.mode).mode, onPick: (v) => setF("mode", v) })}
-        <TextInput style={styles.input} placeholder={sector === "property" ? "Price in ₹" : "Starting price in ₹"} keyboardType="numeric" value={form.price} onChangeText={(v) => setF("price", v)} />
-        {sector === "property" ? <TextInput style={styles.input} placeholder="Area (sq. ft.)" keyboardType="numeric" value={form.area} onChangeText={(v) => setF("area", v)} /> : null}
-        {sector === "property" ? <TextInput style={styles.input} placeholder="Bedrooms" keyboardType="numeric" value={form.beds} onChangeText={(v) => setF("beds", v)} /> : null}
-        <TextInput style={[styles.input, styles.messageInput]} placeholder="Description (optional)" value={form.description} onChangeText={(v) => setF("description", v)} multiline />
+        <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder={sector === "property" ? "Price in ₹" : "Starting price in ₹"} keyboardType="numeric" value={form.price} onChangeText={(v) => setF("price", v)} />
+        {sector === "property" ? <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder="Area (sq. ft.)" keyboardType="numeric" value={form.area} onChangeText={(v) => setF("area", v)} /> : null}
+        {sector === "property" ? <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder="Bedrooms" keyboardType="numeric" value={form.beds} onChangeText={(v) => setF("beds", v)} /> : null}
+        <TextInput placeholderTextColor="#7A857F" style={[styles.input, styles.messageInput]} placeholder="Description (optional)" value={form.description} onChangeText={(v) => setF("description", v)} multiline />
         <PhotoPicker photos={photos} onChange={setPhotos} />
         <TouchableOpacity style={styles.primaryButton} disabled={busy} onPress={submitListing}><Text style={styles.primaryButtonText}>{busy ? "PLEASE WAIT…" : "SUBMIT FOR APPROVAL"}</Text></TouchableOpacity>
         <Text style={styles.disclaimerMini}>New listings are published only after SSLR admin approval.</Text>
@@ -518,7 +542,7 @@ function App() {
           {blocked ? <Text style={styles.reason}>Your account is blocked. Please contact SSLR Properties.</Text> : null}
           {!isValidPhone(profile.phone) ? (
             <View>
-              <TextInput style={styles.input} placeholder="Your mobile number" keyboardType="phone-pad" value={newPhone} onChangeText={setNewPhone} />
+              <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder="Your mobile number" keyboardType="phone-pad" value={newPhone} onChangeText={setNewPhone} />
               <TouchableOpacity style={styles.primaryButton} onPress={savePhone}><Text style={styles.primaryButtonText}>SAVE MOBILE NUMBER</Text></TouchableOpacity>
             </View>
           ) : null}
@@ -531,10 +555,10 @@ function App() {
         </View>
       ) : (
         <View>
-          {isRegister ? <TextInput style={styles.input} placeholder="Full name" value={auth.fullName} onChangeText={(v) => setA("fullName", v)} /> : null}
-          {isRegister ? <TextInput style={styles.input} placeholder="Mobile number" keyboardType="phone-pad" value={auth.phone} onChangeText={(v) => setA("phone", v)} /> : null}
-          <TextInput style={styles.input} placeholder="Email" autoCapitalize="none" keyboardType="email-address" value={auth.email} onChangeText={(v) => setA("email", v)} />
-          <TextInput style={styles.input} placeholder="Password" secureTextEntry value={auth.password} onChangeText={(v) => setA("password", v)} />
+          {isRegister ? <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder="Full name" value={auth.fullName} onChangeText={(v) => setA("fullName", v)} /> : null}
+          {isRegister ? <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder="Mobile number" keyboardType="phone-pad" value={auth.phone} onChangeText={(v) => setA("phone", v)} /> : null}
+          <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder="Email" autoCapitalize="none" keyboardType="email-address" value={auth.email} onChangeText={(v) => setA("email", v)} />
+          <TextInput placeholderTextColor="#7A857F" style={styles.input} placeholder="Password" secureTextEntry value={auth.password} onChangeText={(v) => setA("password", v)} />
           <TouchableOpacity style={styles.primaryButton} disabled={busy} onPress={doAuth}><Text style={styles.primaryButtonText}>{busy ? "PLEASE WAIT…" : isRegister ? "REGISTER" : "SIGN IN"}</Text></TouchableOpacity>
           <TouchableOpacity onPress={() => setIsRegister(!isRegister)}><Text style={styles.backLink}>{isRegister ? "Already have an account? Sign in" : "New here? Create an account"}</Text></TouchableOpacity>
         </View>
@@ -545,11 +569,23 @@ function App() {
   const navItems = [
     { id: "HOME", label: "HOME", icon: "⌂" },
     { id: "PROPERTY", label: "SEARCH", icon: "⌕" },
+    { id: "TOLET", label: "TO-LET", icon: "⚿" },
+    { id: "movers", label: "MOVERS", icon: "▣" },
+    { id: "interior", label: "INTERIOR", icon: "✦" },
+    { id: "legal", label: "LEGAL", icon: "⚖" },
     { id: "ADD", label: "ADD", icon: "＋" },
-    { id: "SERVICES", label: "SERVICES", icon: "◇" },
     { id: "ACCOUNT", label: "ACCOUNT", icon: "☺" },
     ...(isAdmin ? [{ id: "ADMIN", label: pendingRequests ? `ADMIN (${pendingRequests})` : "ADMIN", icon: "✓" }] : []),
   ];
+
+  const toLet = tab === "PROPERTY" && sector === "property" && mode === "Rent";
+  const activeNav = tab !== "PROPERTY" ? tab : toLet ? "TOLET" : sector === "property" ? "PROPERTY" : sector;
+  const openNav = (id) => {
+    if (id === "TOLET") goSector("property", "All", "Rent");
+    else if (id === "PROPERTY") goSector("property");
+    else if (SECTORS[id]) goSector(id);
+    else setTab(id);
+  };
 
   // Pages are called as plain functions (not <Page />) because they are defined inside App.
   // Using JSX here would remount the page on every keystroke and close the keyboard.
@@ -570,16 +606,19 @@ function App() {
       {Header()}
       <View style={styles.main}>{page}</View>
       <View style={styles.bottomNav}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1 }}>
         {navItems.map((item) => (
-          <TouchableOpacity key={item.id} style={styles.navItem} onPress={() => setTab(item.id)}>
-            <Text style={[styles.navIcon, tab === item.id && styles.navActive]}>{item.icon}</Text>
-            <Text numberOfLines={1} style={[styles.navLabel, tab === item.id && styles.navActive]}>{item.label}</Text>
+          <TouchableOpacity key={item.id} style={[styles.navItem, { flex: 0, flexGrow: 1, minWidth: 68 }]} onPress={() => openNav(item.id)}>
+            <Text style={[styles.navIcon, activeNav === item.id && styles.navActive]}>{item.icon}</Text>
+            <Text numberOfLines={1} style={[styles.navLabel, activeNav === item.id && styles.navActive]}>{item.label}</Text>
           </TouchableOpacity>
         ))}
+        </ScrollView>
       </View>
     </View>
   );
 }
 
+Appearance.setColorScheme?.("light");
 export default App;
 
